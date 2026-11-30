@@ -146,16 +146,24 @@ fun YouTubePlayer(id: String, modifier: Modifier = Modifier, autoplay: Boolean =
     )
 }
 
-/** Removes site chrome the app already provides, and keeps the site in the app's theme. */
+/**
+ * Removes site chrome the app already provides, and keeps the site in the app's theme.
+ *
+ * The article feed scrolls inside its own container (`data-article-scroll`), and the site's "load the next story"
+ * and "which story is on screen" observers use that container as their root. Keep it a scroller: only its height
+ * changes (the site's 64px header is hidden). Making it overflow:visible let the window scroll instead, so the
+ * load-more trigger always looked visible and the feed loaded stories nonstop (hundreds in seconds) while the URL
+ * changed on every frame. That was the jitter in the reader.
+ */
 private fun themeScript(t: String) = """
 (function(){window.__piaz='$t';
 window.__piazTheme=function(){var R=document.documentElement,t=window.__piaz,o=t==='dark'?'light':'dark';
 if(!R.classList.contains(t)||R.classList.contains(o)){R.classList.remove(o);R.classList.add(t)}
 R.style.background=t==='dark'?'#000D1F':'#FFFFFF';};
 try{localStorage.setItem('theme',window.__piaz)}catch(e){}
-window.__piazTheme();new MutationObserver(window.__piazTheme).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+window.__piazTheme();if(!window.__piazObs){window.__piazObs=1;new MutationObserver(window.__piazTheme).observe(document.documentElement,{attributes:true,attributeFilter:['class']});}
 if(!document.getElementById('piaz-css')){var s=document.createElement('style');s.id='piaz-css';
-s.textContent='header.sticky,body>#root footer{display:none!important}.fixed.bottom-32.right-6,[class*="fixed"][class*="bottom-0"][class*="inset-x-0"],[class*="fixed"][class*="bottom-0"][class*="left-0"][class*="right-0"]{display:none!important}article>div.mt-10.pt-8.border-t,article>div.py-3.mb-6.border-y{display:none!important}html.dark body{background:#000D1F!important}main>div[class*="h-[calc(100vh-64px)]"]{height:auto!important;min-height:100vh;overflow:visible!important}main{padding-bottom:120px}';
+s.textContent='header.sticky,body>#root footer{display:none!important}.fixed.bottom-32.right-6,[class*="fixed"][class*="bottom-0"][class*="inset-x-0"],[class*="fixed"][class*="bottom-0"][class*="left-0"][class*="right-0"]{display:none!important}article>div.mt-10.pt-8.border-t,article>div.py-3.mb-6.border-y{display:none!important}html.dark body{background:#000D1F!important}main{padding-bottom:120px}main>div[data-article-scroll]{height:100vh!important;height:100dvh!important;padding-bottom:48px}main:has(>div[data-article-scroll]){padding-bottom:0!important}';
 (document.head||document.documentElement).appendChild(s);}})();
 """.trimIndent()
 
@@ -205,7 +213,20 @@ fun PiazPage(url: String, dark: Boolean, modifier: Modifier = Modifier, onState:
                         if (Privacy.isPiaz(uri) && Privacy.external(uri)) { Privacy.openOutside(ctx, uri.toString()); if (v.canGoBack()) v.goBack() }
                         report()
                     }
-                    override fun onPageFinished(v: WebView, u: String?) { v.evaluateJavascript(script, null); ready = true; report() }
+                    override fun onPageFinished(v: WebView, u: String?) {
+                        v.evaluateJavascript(script, null)
+                        if (ready) { report(); return }
+                        // The site renders after the page "finishes", showing its own Loading text first.
+                        // Keep the app's placeholder up until a story is on the page (or 4 seconds pass).
+                        var tries = 0
+                        fun check() {
+                            if (!v.isAttachedToWindow) return
+                            v.evaluateJavascript("!!document.querySelector('[data-feed-article],article,main h1')") { r ->
+                                if (r == "true" || ++tries >= 40) { ready = true; report() } else v.postDelayed({ check() }, 100)
+                            }
+                        }
+                        check()
+                    }
                     override fun onReceivedError(v: WebView, r: WebResourceRequest, e: android.webkit.WebResourceError) {
                         if (r.isForMainFrame) { failed = true; report() }
                     }

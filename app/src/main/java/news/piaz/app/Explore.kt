@@ -229,7 +229,6 @@ fun ReaderScreen(url: String) {
             }
             IconButton({ share(ctx, page, title) }) { Icon(Icons.Filled.Share, "Share", tint = p.accentInk) }
         }
-        if (progress < 100 && !failed) LinearProgressIndicator(progress = { progress / 100f }, Modifier.fillMaxWidth(), color = Brand.turquoise, trackColor = Color.Transparent, drawStopIndicator = {})
         Box(Modifier.fillMaxSize()) {
             if (failed) Notice("This page did not load", "Check your connection and try again.") { failed = false; attempt++ }
             else androidx.compose.runtime.key(attempt) {
@@ -240,6 +239,9 @@ fun ReaderScreen(url: String) {
                     news.piaz.shared.Kicker(s.source); Headline(s.title, 30); Muted(s.summary, size = 16)
                 }
             }
+            // Drawn over the page, and only for the first load: the feed changes the address as you scroll,
+            // and a bar that came and went above the page resized it and made the text jump.
+            if (!ready && !failed && progress < 100) LinearProgressIndicator(progress = { progress / 100f }, Modifier.fillMaxWidth(), color = Brand.turquoise, trackColor = Color.Transparent, drawStopIndicator = {})
         }
     }
 }
