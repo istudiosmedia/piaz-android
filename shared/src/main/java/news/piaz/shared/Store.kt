@@ -46,6 +46,14 @@ class Store(context: Context) {
     var savedVideos by mutableStateOf(disk.load<List<Video>>("savedVideos") ?: emptyList()); private set
     var read by mutableStateOf(disk.load<Set<String>>("read") ?: emptySet()); private set
     var loading by mutableStateOf(false); private set
+    var loadingMore by mutableStateOf(false); private set
+    var storiesEnd by mutableStateOf(false); private set
+    /** Stories published since the list was loaded, shown behind a "New stories" pill until tapped. */
+    var newStories by mutableStateOf<List<Story>>(emptyList()); private set
+    private var fetched = 0
+    /** Followed channels that are live on YouTube right now: channel ID to the live video. */
+    var liveNow by mutableStateOf<Map<String, Video>>(emptyMap()); private set
+    private var liveCheckedAt = 0L
     var storiesFailed by mutableStateOf(false); private set
     var episodesFailed by mutableStateOf(false); private set
     var videosFailed by mutableStateOf(false); private set
@@ -61,7 +69,7 @@ class Store(context: Context) {
         if (loading) return
         loading = true
         kotlinx.coroutines.coroutineScope {
-            listOf(async { loadStories() }, async { loadEpisodes() }, async { loadVideos() }).awaitAll()
+            listOf(async { loadStories() }, async { loadEpisodes() }, async { loadVideos() }, async { Config.refresh() }).awaitAll()
         }
         loading = false
         if (!storiesFailed) updated = System.currentTimeMillis()
@@ -89,8 +97,42 @@ class Store(context: Context) {
     }
 
     private suspend fun loadStories() {
-        val s = runCatching { Feeds.stories() }.getOrNull()
-        if (!s.isNullOrEmpty()) { stories = s; storiesFailed = false; disk.save(scope, "stories", s) } else storiesFailed = true
+        val page = runCatching { Feeds.storyPage(0) }.getOrNull()
+        val s = page ?: runCatching { Feeds.stories() }.getOrNull()
+        if (!s.isNullOrEmpty()) {
+            stories = s; storiesFailed = false; newStories = emptyList()
+            fetched = if (page != null) page.size else 0; storiesEnd = page == null
+            disk.save(scope, "stories", s.take(100))
+        } else storiesFailed = true
+    }
+
+    /** The next 20 stories. Called before the reader reaches the bottom, so the list never ends. */
+    suspend fun loadMoreStories() {
+        if (loadingMore || storiesEnd || loading) return
+        loadingMore = true
+        val page = runCatching { Feeds.storyPage(fetched) }.getOrNull()
+        if (page != null) {
+            fetched += page.size
+            if (page.isEmpty()) storiesEnd = true
+            val have = stories.map { it.id }.toSet()
+            stories = stories + page.filter { it.id !in have }
+        }
+        loadingMore = false
+    }
+
+    /** Looks for stories newer than the top one. The list does not jump; a pill offers them instead. */
+    suspend fun checkForNewStories() {
+        val top = stories.firstOrNull() ?: return
+        val page = runCatching { Feeds.storyPage(0) }.getOrNull() ?: return
+        val have = stories.map { it.id }.toSet()
+        newStories = page.filter { it.date > top.date && it.id !in have }
+    }
+
+    fun showNewStories() {
+        if (newStories.isEmpty()) return
+        fetched += newStories.size
+        stories = newStories + stories; newStories = emptyList()
+        disk.save(scope, "stories", stories.take(100))
     }
     private suspend fun loadEpisodes() {
         val e = runCatching { Feeds.episodes() }.getOrNull()
@@ -107,6 +149,20 @@ class Store(context: Context) {
         videosByChannel = next
         videosFailed = !ok
         disk.save(scope, "videos", next)
+    }
+
+    /**
+     * Checks which followed channels are live, at most every 5 minutes, from each channel's /live page.
+     * Interim: the 3.2 spec moves this to the official YouTube Data API behind a server cache once that exists.
+     */
+    suspend fun checkLive(force: Boolean = false) {
+        if (!force && System.currentTimeMillis() - liveCheckedAt < 300_000) return
+        liveCheckedAt = System.currentTimeMillis()
+        val gate = Semaphore(6)
+        val found = withContext(Dispatchers.IO) {
+            channels.map { c -> async { gate.withPermit { runCatching { Feeds.live(c) }.getOrNull()?.let { c.id to it } } } }.awaitAll().filterNotNull().toMap()
+        }
+        liveNow = found
     }
 
     /** A channel typed as a handle, ID or link. */

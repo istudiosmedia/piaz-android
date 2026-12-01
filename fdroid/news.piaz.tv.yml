@@ -24,9 +24,15 @@ Builds:
     subdir: tv
     gradle:
       - yes
+  - versionName: '3.2'
+    versionCode: 3
+    commit: v3.2
+    subdir: tv
+    gradle:
+      - fdroid
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
 UpdateCheckData: tv/build.gradle.kts|versionCode\s*=\s*(\d+)|.|versionName\s*=\s*"([^"]+)"
-CurrentVersion: '3.1'
-CurrentVersionCode: 1
+CurrentVersion: '3.2'
+CurrentVersionCode: 3

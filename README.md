@@ -10,6 +10,36 @@ Kotlin and Jetpack Compose. One Gradle project:
 
 The phone app is `news.piaz` and the TV app is `news.piaz.tv`. Separate IDs stop app stores that pick the highest version code (F-Droid, IzzyOnDroid) from offering the TV build to phones. On Google Play they are two listings.
 
+## 3.2 (in progress)
+
+Built from `Docs/Piaz-3.2-spec.md`, matching the iOS and tvOS apps.
+
+- **Sections** (same names and order everywhere): News, Watch, Live TV, Shorts, Listen. Phones use a bottom bar; the top bar has the logo (opens More), search, a light/dark toggle (hold it for "Match system") and the Support heart. TVs show the sections as the top menu, plus My sources.
+- **Shared config:** `shared/src/main/assets/app-config.json` is a bundled copy of https://piaz.news/app-config.json. The apps fetch the hosted copy (at most every 30 minutes) and keep the last good one. It holds the live groups, defaults, blocklist, tile limits, support links and the breaking banner.
+- **Live TV:** channels play the broadcaster's official YouTube live stream in YouTube's embedded player. Raw HLS is used only for channels marked `"permission": true` in the config. Favorites (★) float to the top, pins (📌) fill the first tiles, and favorites can be reordered (drag handles on phones; hold Select, then left and right, on TV). Mainstream (compare) is its own labeled group, and Compare puts an independent channel next to a mainstream one. Tile limits come from the config: phone portrait 4, landscape 6, tablet 9, TV 9.
+- **Blocklist:** Iran International, BBC Persian and Manoto never appear in suggestions, search results or defaults. Press TV is searchable only, in the F-Droid build's stream search.
+- **News:** endless, 20 stories at a time from the site's public REST API, with chips (Top, Iran, Palestine, Lebanon, Yemen, Iraq, Syria, Gulf, U.S., Media), skeleton cards, pull to refresh, a "New stories ↑" pill, and a Support & Shop card every 15 stories. The last 100 stories are kept for offline reading.
+- **Watch:** a Live now row of followed channels that are live, and the video most in view autoplays muted with captions (Wi-Fi only by default; never with Battery Saver or Data Saver). The setting is in More.
+- **Alerts:** asked from the second visit (Breaking only, Breaking and the Daily Brief, or Off). Both builds check every 15 minutes for now. TVs show a red banner instead.
+- **Support:** Become a member and Make a one-time gift open piaz.news/support in the browser. Shop appears only when the config has a shop link.
+
+### Build flavors
+
+| Flavor | For | Differences |
+|---|---|---|
+| `play` | Google Play and Amazon | No raw-stream directory. Live channels are the config's groups plus YouTube channels found by name. |
+| `fdroid` | F-Droid and GitHub releases | Adds the iptv-org stream search and pasted stream addresses, labeled "Stream added by you". |
+
+Build with `./gradlew assemblePlayRelease` or `assembleFdroidRelease`. F-Droid recipes for 3.2 and later must use `gradle: [fdroid]`.
+
+### Not done yet (blocked)
+
+- **Push through Firebase (Play):** needs a Firebase project and its `google-services.json`. Until then the Play build polls like the F-Droid build.
+- **Breaking server function:** the website's Breaking switch and the Supabase function that writes `breaking` into app-config.json (or sends pushes) do not exist yet. The apps already read `breaking` from the config.
+- **Google Play Billing outside the US:** waits on Play products (IDs are in the config under `support.iap`). All builds link to piaz.news/support for now.
+- **Older videos and Live now through the YouTube Data API:** needs an API key and a server cache. Watch uses RSS (15 newest per channel) and checks each followed channel's /live page every 5 minutes in the meantime.
+- **app-config.json on piaz.news:** not hosted yet; the bundled copy is used.
+
 ## License
 
 GPL-3.0-only (see `LICENSE`), © IStudios Media LLC. The license covers the code. The Piaz name, mark and app icon are trademarks of IStudios Media LLC and are not licensed for use in forks. Playfair Display is under the SIL Open Font License.
@@ -49,7 +79,7 @@ Or set `PIAZ_STOREFILE`, `PIAZ_STOREPASSWORD`, `PIAZ_KEYALIAS` and `PIAZ_KEYPASS
 
 ## What to edit
 
-- **Live channels:** `shared/src/main/java/news/piaz/shared/LiveChannels.kt`. The built-in lineup and the suggestions shown in Add. Press TV, RT and RT Arabic are left out for now (US sanctions). Their entries stay in that file; to ship them, set `piaz.shipSanctioned=true` in `gradle.properties`, or build once with `-Ppiaz.shipSanctioned=true`.
+- **Live channels:** `app-config.json` (hosted on piaz.news, bundled copy in `shared/src/main/assets/`). Add or remove channels there, without an app update. Press TV and RT are no longer built in.
 - **Built-in YouTube channels:** `Channel.builtIn` in `Models.kt`. **Suggested channels:** `Directory.kt`.
 - **Tracker block list:** `Privacy` in `Web.kt`. It matches `Piaz/Views/Web.swift` on iOS.
 
@@ -101,5 +131,5 @@ The TV app (`news.piaz.tv`) runs on Fire TV devices with Fire OS 7 or 8 (Android
 5. **Content rating.** Complete the IARC questionnaire under Policy > App content. Category: News. Expect news content showing violence and conflict, no user-generated content, and no purchases. Also answer the News app declaration: The Piaz is a news publisher, so list its ownership and contact details.
 6. **Other App content declarations.** Ads: no. Target audience: 18+ (avoids Families policies). Government app: no. Financial features: none. Health: none.
 7. **TV quality.** Google reviews TV apps separately. They need the Leanback launcher, a banner, no required touchscreen, full D-pad navigation and working Back. All of these are built in; check them on real hardware.
-8. **Rights and sanctions.** Google may ask for proof that the app may carry each live stream (Metadata and Intellectual property policies). Press TV and RT are under US sanctions: they are left out of the build until you have legal advice (see `piaz.shipSanctioned` in `gradle.properties`). Viewer-added iptv-org streams belong to their broadcasters.
+8. **Rights and sanctions.** Google may ask for proof that the app may carry each live stream (Metadata and Intellectual property policies). Live channels now play the broadcasters' official YouTube live streams, so YouTube's embedding terms cover them. Press TV is searchable only in the F-Droid build; RT is not included. Viewer-added iptv-org streams belong to their broadcasters.
 9. **Release.** Upload both bundles to internal testing, then closed testing, then production with a staged rollout. Nothing has been published, and no accounts have been created.

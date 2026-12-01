@@ -81,10 +81,20 @@ fun WatchScreen() {
     PullToRefreshBox(store.loading, { scope.launch { store.refresh() } }, Modifier.fillMaxSize().stage()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val cols = maxOf(1, (minOf(maxWidth.value, 1180f) / 300f).toInt())
-            LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+            val state = androidx.compose.foundation.lazy.rememberLazyListState()
+            // The row nearest the middle of the screen plays (muted) while the list rests.
+            val playing by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf {
+                if (state.isScrollInProgress) null else {
+                    val info = state.layoutInfo; val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2
+                    info.visibleItemsInfo.filter { (it.key as? String)?.startsWith("auto:") == true }
+                        .minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - mid) }?.key as? String
+                }
+            } }
+            LazyColumn(Modifier.fillMaxSize(), state = state, horizontalAlignment = Alignment.CenterHorizontally) {
                 item {
-                    TitleRow("Watch", Modifier.padding(top = 8.dp)) { RoundIcon(Icons.Filled.Add, "Add a channel") { nav.adding = AddMode.YouTube } }
-                    Gap(24); LiveStrip(); Gap(24)
+                    TopBar("Watch")
+                    LiveNowRow()
+                    Gap(16)
                     Strip {
                         items(store.channels, key = { it.id }) { c ->
                             Column(Modifier.width(78.dp).clickable { nav.push(Route.ChannelPage(c)) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -112,7 +122,9 @@ fun WatchScreen() {
                 }
                 if (others.isNotEmpty()) {
                     item { Gap(30); SectionHeader("Independent media", "New from the channels", Modifier.col(1180)); Gap(16) }
-                    items(others.chunked(cols)) { row ->
+                    if (cols == 1) items(others, key = { "auto:" + it.id }) { v ->
+                        AutoVideoCard(v, playing == "auto:" + v.id, Modifier.col(1180).padding(bottom = 26.dp))
+                    } else items(others.chunked(cols)) { row ->
                         Row(Modifier.col(1180).padding(bottom = 26.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                             row.forEach { VideoCard(it, Modifier.weight(1f)) }
                             repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
@@ -252,8 +264,9 @@ fun ShortsScreen() {
     val list = (if (all) store.videos else store.piaz).filter { it.isShort }
     val active = nav.tab == Tab.Shorts && nav.video == null && nav.stack.isEmpty() && !nav.wall
     LaunchedEffect(active) { if (active) Piaz.audio.pause() }
-    Column(Modifier.fillMaxSize().stage().statusBarsPadding()) {
-        Row(Modifier.padding(20.dp, 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().stage(), horizontalAlignment = Alignment.CenterHorizontally) {
+        TopBar("Shorts")
+        Row(Modifier.fillMaxWidth().padding(20.dp, 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PiazChip("The Piaz", !all) { all = false }
             PiazChip("All channels", all) { all = true }
         }

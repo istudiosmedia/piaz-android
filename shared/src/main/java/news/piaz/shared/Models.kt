@@ -31,6 +31,19 @@ data class Topic(val name: String, val pattern: String) {
             Topic("Asia Pacific", "China|Beijing|Korea|Japan|India|Pakistan|Philippine|Australia|Taiwan"),
         )
 
+        /** The chips under the top bar of News. Same names and order on every platform. */
+        val chips = listOf(
+            Topic("Iran", "Iran|Tehran|Hormuz|IRGC|Khamenei"),
+            Topic("Palestine", "Palestin|Gaza|West Bank|Rafah|Al-Aqsa|Hamas|Jenin|Nablus|Hebron"),
+            Topic("Lebanon", "Leban|Beirut|Hezbollah"),
+            Topic("Yemen", "Yemen|Houthi|Hodeida|Sana'a|Ansarallah"),
+            Topic("Iraq", "Iraq|Baghdad|Mosul|Erbil|Basra"),
+            Topic("Syria", "Syria|Damascus|Aleppo|Idlib|Homs"),
+            Topic("Gulf", "Saudi|Riyadh|Qatar|Doha|Emirat|UAE|Kuwait|Bahrain|Oman\\b"),
+            Topic("U.S.", "\\bU\\.?S\\.?\\b|\\bUSA\\b|American|Washington|Trump|Pentagon|Congress|Senat|White House|Rubio|Hegseth|Supreme Court|Democrat|Republican|AIPAC"),
+            Topic("Media", "[Jj]ournalist|[Rr]eporter|\\bmedia\\b|\\bMedia\\b|\\bpress\\b|[Pp]ropaganda|[Cc]ensor|BBC|CNN|New York Times|[Nn]ewsroom|[Bb]roadcast"),
+        )
+
         /** One story appears once, under its first topic in editorial order. */
         fun sections(stories: List<Story>, each: Int): List<Pair<Topic, List<Story>>> {
             val used = mutableSetOf<String>()

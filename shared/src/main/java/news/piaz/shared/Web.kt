@@ -85,7 +85,7 @@ class YouTubeControl { var web: WebView? = null
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun YouTubePlayer(id: String, modifier: Modifier = Modifier, autoplay: Boolean = true, control: YouTubeControl? = null, focusable: Boolean = true, onError: () -> Unit = {}) {
+fun YouTubePlayer(id: String, modifier: Modifier = Modifier, autoplay: Boolean = true, control: YouTubeControl? = null, focusable: Boolean = true, muted: Boolean = false, onError: () -> Unit = {}) {
     val ctx = LocalContext.current
     val latestError = rememberUpdatedState(onError)
     AndroidView(
@@ -132,7 +132,7 @@ fun YouTubePlayer(id: String, modifier: Modifier = Modifier, autoplay: Boolean =
                     <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin">
                     <style>html,body{margin:0;height:100%;background:#000D1F;overflow:hidden}iframe,#p{position:absolute;inset:0;width:100%;height:100%;border:0}</style><div id="p"></div>
                     <script>var t=document.createElement('script');t.src='https://www.youtube.com/iframe_api';document.head.appendChild(t);
-                    function onYouTubeIframeAPIReady(){window.p=new YT.Player('p',{host:'https://www.youtube-nocookie.com',videoId:'$id',width:'100%',height:'100%',playerVars:{playsinline:1,autoplay:${if (autoplay) 1 else 0},rel:0,origin:'https://piaz.news'},
+                    function onYouTubeIframeAPIReady(){window.p=new YT.Player('p',{host:'https://www.youtube-nocookie.com',videoId:'$id',width:'100%',height:'100%',playerVars:{playsinline:1,autoplay:${if (autoplay) 1 else 0},mute:${if (muted) 1 else 0},cc_load_policy:${if (muted) 1 else 0},rel:0,origin:'https://piaz.news'},
                     events:{onReady:function(e){${if (autoplay) "e.target.playVideo()" else ""}},onError:function(e){piaz.error(String(e.data))}}})}</script>
                 """.trimIndent()
                 w.loadDataWithBaseURL("https://piaz.news", html, "text/html", "utf-8", null)
@@ -216,4 +216,67 @@ fun PiazPage(url: String, dark: Boolean, modifier: Modifier = Modifier, onState:
         },
         onRelease = { w -> w.stopLoading(); w.loadUrl("about:blank"); w.destroy() },
     )
+}
+
+/**
+ * One live tile: a broadcaster's official YouTube live stream in YouTube's embedded player
+ * (youtube-nocookie.com/embed/live_stream?channel=...). Starts muted; the wall sets each tile's volume.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun YouTubeLive(channel: String, key: Int, modifier: Modifier = Modifier, onWeb: (WebView?) -> Unit, onError: () -> Unit, onReady: () -> Unit = {}) {
+    val err = rememberUpdatedState(onError)
+    val ready = rememberUpdatedState(onReady)
+    AndroidView(
+        modifier = modifier,
+        factory = { c ->
+            WebView(c).apply {
+                layoutParams = android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+                setBackgroundColor(0xFF000000.toInt())
+                isFocusable = false; isFocusableInTouchMode = false
+                Privacy.configure(this, storage = true)
+                addJavascriptInterface(object {
+                    @JavascriptInterface fun error(code: String) { post { err.value() } }
+                    @JavascriptInterface fun ready() { post { ready.value() } }
+                }, "piaz")
+                webChromeClient = object : WebChromeClient() {
+                    override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                }
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse? =
+                        if (Privacy.isBlocked(r.url.toString())) Privacy.empty() else null
+                    override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest) = r.isForMainFrame && r.hasGesture()
+                }
+                onWeb(this)
+            }
+        },
+        update = { w ->
+            val tag = "$channel#$key"
+            if (w.tag != tag) {
+                w.tag = tag
+                // Touches go to the wall (tap to hear, double-tap for full screen), not to YouTube's controls.
+                val html = """
+                    <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin">
+                    <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}</style>
+                    <iframe id="p" allow="autoplay; encrypted-media" src="https://www.youtube-nocookie.com/embed/live_stream?channel=$channel&autoplay=1&mute=1&playsinline=1&controls=0&enablejsapi=1&rel=0&origin=https://piaz.news"></iframe>
+                    <script>var want=0;window.piazVol=function(v){want=v;if(!window.p||!p.mute)return;if(v<=0)p.mute();else{p.unMute();p.setVolume(v)}};
+                    var t=document.createElement('script');t.src='https://www.youtube.com/iframe_api';document.head.appendChild(t);
+                    function onYouTubeIframeAPIReady(){window.p=new YT.Player('p',{events:{onReady:function(e){e.target.playVideo();piazVol(want);piaz.ready()},onError:function(e){piaz.error(String(e.data))}}})}</script>
+                """.trimIndent()
+                w.loadDataWithBaseURL("https://piaz.news", html, "text/html", "utf-8", null)
+            }
+        },
+        onRelease = { w -> onWeb(null); w.loadUrl("about:blank"); w.stopLoading(); w.removeJavascriptInterface("piaz"); w.destroy() },
+    )
+}
+
+/** One wall tile, whichever kind of stream it is. */
+@Composable
+fun LiveFeed(wall: LiveWall, i: Int, c: LiveChannel, modifier: Modifier = Modifier) {
+    if (c.youtube != null) {
+        var held: WebView? = null
+        YouTubeLive(c.youtube, wall.epoch[i] ?: 0, modifier,
+            onWeb = { w -> if (w != null) { held = w; wall.attach(i, w) } else held?.let { wall.detach(i, it) } },
+            onError = { wall.fail(i) })
+    } else LiveSurface(wall.player(i), modifier)
 }

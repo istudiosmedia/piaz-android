@@ -71,10 +71,10 @@ fun ListenScreen() {
         when (kind) { 1 -> !it.isWeekend && !it.isOriginal; 2 -> it.isWeekend; 3 -> it.isOriginal; else -> true }
     }
     PullToRefreshBox(store.loading, { scope.launch { store.refresh() } }, Modifier.fillMaxSize().stage()) {
-        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            item { TopBar("Listen") }
             item {
                 Column(Modifier.col().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Headline("Listen", 36)
                     Muted("The Daily Brief, and the Weekend Edition when there is more to peel back.", size = 15)
                 }
                 Gap(20)

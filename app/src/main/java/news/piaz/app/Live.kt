@@ -54,6 +54,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -84,50 +85,12 @@ import news.piaz.shared.FoundLogo
 import news.piaz.shared.Kicker
 import news.piaz.shared.LiveChannel
 import news.piaz.shared.LiveLogo
-import news.piaz.shared.LiveSurface
+import news.piaz.shared.LiveFeed
 import news.piaz.shared.LocalPalette
 import news.piaz.shared.Palette
 import news.piaz.shared.Piaz
 
-/** "Live now" at the top of Watch: the lineup as logos, a four-at-once wall, and adding channels in place. */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun LiveStrip() {
-    val lineup = Piaz.lineup
-    val wall = LocalWall.current
-    val nav = LocalNav.current
-    val p = LocalPalette.current
-    fun open(n: Int, c: LiveChannel? = null) { Piaz.audio.pause(); wall.start(n, c, lineup.live); nav.wall = true }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) { Kicker("Live now", p.alertInk); Headline("Live TV", 26) }
-            OutlinedButton({ open(wall.most) }, enabled = lineup.live.size >= 2) { Icon(Icons.Filled.GridView, null, Modifier.size(18.dp)); HGap(6); Text("Watch ${wall.most}") }
-        }
-        Strip {
-            item {
-                Column(Modifier.width(78.dp).clickable(onClickLabel = "Add a live channel") { nav.adding = AddMode.Live }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(64.dp).clip(RoundedCornerShape(13.dp)).background(p.card), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Add, null, tint = p.accentInk) }
-                    Text("Add", color = p.ink, fontSize = 12.sp)
-                }
-            }
-            items(lineup.live, key = { it.id }) { c ->
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    Column(Modifier.width(78.dp).combinedClickable(onLongClick = { menu = true }) { open(1, c) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        LiveLogo(c, 64.dp)
-                        Text(c.name, color = p.ink, fontSize = 12.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
-                    }
-                    DropdownMenu(menu, { menu = false }) {
-                        if (c.custom) DropdownMenuItem({ Text("Remove") }, { lineup.remove(c); menu = false })
-                        else DropdownMenuItem({ Text("Hide") }, { lineup.toggle(c); menu = false })
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Up to four live feeds. Tap one to hear it, double-tap to fill the screen, hold for more. */
+/** Up to nine live feeds (the screen decides). Tap one to hear it, double-tap to fill the screen, hold for more. */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun PhoneWall() {
@@ -148,7 +111,9 @@ fun PhoneWall() {
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).clickable(enabled = false) {}) {
             val wide = maxWidth > maxHeight
             val n = wall.slots.size
-            val cols = if (n <= 1 || !wide) 1 else 2 // portrait stacks feeds full width
+            val tablet = minOf(maxWidth, maxHeight) >= 600.dp
+            // Phone portrait stacks feeds full width (2×2 is too small to see); 6 and 9 use three columns.
+            val cols = when { n <= 1 -> 1; n <= 4 -> if (wide || tablet) 2 else 1; else -> 3 }
             val rows = maxOf(1, (n + cols - 1) / cols)
             val barH = if (wall.full == null) (if (wide) 64.dp else 150.dp) else 0.dp
             val gap = 8.dp
@@ -204,10 +169,11 @@ private fun Tile(i: Int, c: LiveChannel, modifier: Modifier, pick: (Int) -> Unit
                 onLongClick = { menu = true },
             ) { if (i in wall.failed) wall.retry(i) else if (wall.full != null) wall.expand(null) else wall.hear(i) },
     ) {
-        LiveSurface(wall.player(i), Modifier.fillMaxSize())
-        if (i in wall.failed) Column(Modifier.fillMaxSize().background(Brand.night), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Text("This channel stopped", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            Text("Tap to try again", color = Color.White, fontSize = 12.sp)
+        LiveFeed(wall, i, c, Modifier.fillMaxSize())
+        if (i in wall.failed) Column(Modifier.fillMaxSize().background(Brand.night), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+            Text("Unavailable", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text(if (c.isYouTube) "Not live on YouTube right now" else "Tap to try again", color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            TextButton({ wall.next(i, Piaz.lineup.wallOrder) }) { Text("Next channel", color = Brand.turquoise, fontWeight = FontWeight.SemiBold) }
         }
         Row(
             Modifier.align(Alignment.BottomStart).padding(8.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 5.dp),
@@ -234,9 +200,10 @@ private fun Controls(wide: Boolean, modifier: Modifier, pick: (Int) -> Unit) {
     val top: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             WallButton(Icons.Filled.Close, "Close") { nav.wall = false }
-            SingleChoiceSegmentedButtonRow(Modifier.width(160.dp)) {
-                wall.sizes.forEachIndexed { k, n ->
-                    SegmentedButton(wall.slots.size == n, { wall.resize(n, lineup.live) }, SegmentedButtonDefaults.itemShape(k, wall.sizes.size), icon = {},
+            val sizes = wall.allowed
+            SingleChoiceSegmentedButtonRow(Modifier.width((48 * sizes.size).dp)) {
+                sizes.forEachIndexed { k, n ->
+                    SegmentedButton(wall.slots.size == n, { wall.resize(n, lineup.wallOrder) }, SegmentedButtonDefaults.itemShape(k, sizes.size), icon = {},
                         colors = SegmentedButtonDefaults.colors(activeContainerColor = Brand.turquoise, activeContentColor = Brand.deep, inactiveContainerColor = Color.Transparent, inactiveContentColor = Color.White, activeBorderColor = Color.White.copy(alpha = 0.4f), inactiveBorderColor = Color.White.copy(alpha = 0.4f))) { Text("$n") }
                 }
             }
@@ -314,10 +281,12 @@ fun AddSourceSheet(start: AddMode) {
                 }
             } else {
                 if (!searching && live.isEmpty()) item { Muted("No live channels found. Try another name.", Modifier.padding(20.dp)) }
-                items(live, key = { it.id }) { c -> SourceRow(c.name, "", lineup.contains(c), false, { LiveLogo(c, 44.dp) }) { lineup.add(c) } }
-                item {
+                items(live, key = { it.id }) { c -> SourceRow(c.name, c.about, lineup.contains(c), false, { LiveLogo(c, 44.dp) }) { lineup.add(c) } }
+                if (!news.piaz.shared.BuildConfig.FDROID) item {
+                    Muted("Channels play their official YouTube live stream. Not every channel is live all the time.", Modifier.padding(20.dp), size = 12)
+                } else item {
                     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Muted("Streams belong to their broadcasters and come from the public iptv-org directory. Some may stop working.", size = 12)
+                        Muted("Channels marked \"Stream added by you\" come from the public iptv-org directory and belong to their broadcasters. Some may stop working.", size = 12)
                         Gap(8)
                         Kicker("Have a link?")
                         OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Stream or playlist address") },

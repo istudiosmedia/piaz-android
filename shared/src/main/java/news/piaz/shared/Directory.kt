@@ -17,8 +17,9 @@ import java.text.Normalizer
 object Directory {
     data class Found(val id: String, val name: String, val detail: String, val logo: String? = null)
 
-    /** Picks shown before anyone types, so most people add a channel with one press. */
-    val suggestedChannels = listOf(
+    /** Picks shown before anyone types, so most people add a channel with one press. Blocked channels never appear. */
+    val suggestedChannels get() = suggested.filter { !Config.current.blocked(it.id, it.name) }
+    private val suggested = listOf(
         Found("UCDRIjKy6eZOvKtOELtTdeUA", "Breaking Points", "Independent news show"),
         Found("UCJX8Wn6opMsBng3QWh0dK6g", "Middle East Monitor", "News from West Asia"),
         Found("UCB1u_wJThc3_e5J4VVj7hQQ", "Richard Medhurst", "Independent journalist"),
@@ -29,8 +30,6 @@ object Directory {
         Found("UCgrNz-aDmcr2uuto8_DL2jg", "CGTN", "Beijing"),
         Found("UCZCFHCU-2eGF7V5ciMkoPHw", "Al Mayadeen", "Beirut, in Arabic"),
         Found("UCfiwzLy-8yKzIbsmZTzxDgw", "Al Jazeera Arabic", "Doha, in Arabic"),
-        Found("UCHZk9MrT3DGWmVqdsj5y0EA", "BBC Persian", "In Farsi"),
-        Found("UCat6bC0Wrqq9Bcq7EkH_yQw", "Iran International", "In Farsi"),
     )
 
     // YouTube
@@ -40,7 +39,7 @@ object Directory {
         val q = query.trim()
         if (q.length < 2) return emptyList()
         if (q.contains("youtube.com") || q.startsWith("@") || Regex("UC[A-Za-z0-9_-]{22}").containsMatchIn(q)) {
-            runCatching { Feeds.resolve(q) }.getOrNull()?.let { return listOf(Found(it.id, it.name, "YouTube channel")) }
+            runCatching { Feeds.resolve(q) }.getOrNull()?.takeIf { !Config.current.blocked(it.id, it.name) }?.let { return listOf(Found(it.id, it.name, "YouTube channel")) }
         }
         // sp=EgIQAg== limits results to channels.
         val url = "https://www.youtube.com/results?search_query=${URLEncoder.encode(q, "UTF-8")}&sp=EgIQAg%3D%3D"
@@ -75,7 +74,7 @@ object Directory {
             }
         }
         walk(root)
-        return out.take(20)
+        return out.filter { !Config.current.blocked(it.id, it.name) }.take(20)
     }
 
     // Live TV
@@ -103,14 +102,31 @@ object Directory {
         out
     }
 
+    /**
+     * Live channels by name. Every build searches the curated groups and YouTube channels (played through their
+     * official YouTube live stream). Only the F-Droid build also searches the iptv-org directory of raw streams,
+     * labeled as user-added. Blocked channels never appear; searchable-only ones (Press TV) appear only when typed.
+     */
     suspend fun live(query: String): List<LiveChannel> {
-        val all = liveDirectory()
+        val cfg = Config.current
         val q = fold(query.trim())
-        if (q.isEmpty()) return LiveChannels.suggested.mapNotNull { s ->
-            all.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: all.firstOrNull { it.name.contains(s, ignoreCase = true) }
+        val curated = cfg.liveChannels
+        if (q.isEmpty()) {
+            val streams = if (BuildConfig.FDROID) runCatching { liveDirectory() }.getOrDefault(emptyList()).let { all ->
+                LiveChannels.suggested.mapNotNull { s -> all.firstOrNull { it.name.equals(s, ignoreCase = true) } ?: all.firstOrNull { it.name.contains(s, ignoreCase = true) } }
+            } else emptyList()
+            return (curated + streams).filter { !cfg.blocked(it.youtube, it.name) && !cfg.searchableOnly(it.name) }.distinctBy { fold(it.name) }
         }
-        return all.filter { fold(it.name).contains(q) }
-            .sortedWith(compareBy<LiveChannel> { !fold(it.name).startsWith(q) }.thenBy { it.name.length })
+        val fromCurated = curated.filter { fold(it.name).contains(q) }
+        val fromYouTube = runCatching { channels(query) }.getOrDefault(emptyList()).take(8).map {
+            LiveChannel("yt:${it.id}", it.name, "YouTube live", "", custom = true, logo = it.logo, youtube = it.id)
+        }
+        val fromStreams = if (BuildConfig.FDROID) liveDirectory().filter { fold(it.name).contains(q) }
+            .sortedWith(compareBy<LiveChannel> { !fold(it.name).startsWith(q) }.thenBy { it.name.length }).take(30)
+            .map { it.copy(about = "Stream added by you") } else emptyList()
+        return (fromCurated + fromYouTube + fromStreams)
+            .filter { !cfg.blocked(it.youtube, it.name) }
+            .distinctBy { it.youtube ?: it.id }
             .take(40)
     }
 }

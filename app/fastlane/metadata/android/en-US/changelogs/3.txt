@@ -1,0 +1,7 @@
+The Piaz 3.2
+- Sections: News, Watch, Live TV, Shorts, Listen
+- News keeps loading as you scroll, with topic chips
+- Live TV plays official YouTube live streams. Favorites, pins, reorder, watch up to 9 at once, and Compare
+- Watch shows channels live now and plays the video in view muted (Wi-Fi only by default)
+- Light/dark toggle and Support button in the top bar
+- Optional breaking news alerts

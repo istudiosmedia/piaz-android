@@ -20,9 +20,10 @@ object Net {
         .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true).build()
 
-    suspend fun bytes(url: String, browser: Boolean = false): ByteArray = withContext(Dispatchers.IO) {
+    suspend fun bytes(url: String, browser: Boolean = false, headers: Map<String, String> = emptyMap()): ByteArray = withContext(Dispatchers.IO) {
         val r = Request.Builder().url(url).apply {
             if (browser) header("User-Agent", BROWSER_UA).header("Accept-Language", "en")
+            headers.forEach { (k, v) -> header(k, v) }
         }.build()
         client.newCall(r).execute().use { resp ->
             if (resp.code != 200) throw IOException("HTTP ${resp.code}")
@@ -30,7 +31,7 @@ object Net {
         }
     }
 
-    suspend fun text(url: String, browser: Boolean = false) = String(bytes(url, browser), Charsets.UTF_8)
+    suspend fun text(url: String, browser: Boolean = false, headers: Map<String, String> = emptyMap()) = String(bytes(url, browser, headers), Charsets.UTF_8)
 }
 
 /** Minimal parser for RSS and Atom. Each item keeps the first text value and first attributes per element. */
@@ -91,6 +92,35 @@ object Feeds {
     ).trim()
     private fun seconds(s: String?) = (s ?: "").split(":").fold(0.0) { acc, p -> acc * 60 + (p.toDoubleOrNull() ?: 0.0) }
 
+    /** The public anon key piaz.news ships in its own JavaScript. Read-only access to published stories. */
+    private const val ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVvYWF0dnJpZ2hreWpqcmZ5amlhIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTkyOTQxNTksImV4cCI6MjA3NDg3MDE1OX0.Nx6bm8afDN0nmuVuLVnPLHlhQwyzW9-TqkqbZTTsxSQ"
+    private const val REST = "https://uoaatvrighkyjjrfyjia.supabase.co/rest/v1/"
+
+    /** One page of published stories, newest first. The site's REST API pages; the RSS function does not. */
+    suspend fun storyPage(offset: Int, limit: Int = 20): List<Story> {
+        val url = REST + "articles_published?select=slug,published_at,cover_image_url,featured_image_url,rewrites!inner(hed,dek,body_html),articles_raw(image_url,source_site)" +
+            "&published_at=not.is.null&order=published_at.desc&limit=$limit&offset=$offset"
+        val text = Net.text(url, headers = mapOf("apikey" to ANON, "Authorization" to "Bearer $ANON"))
+        val arr = org.json.JSONArray(text)
+        val utc = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val slug = o.optString("slug").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val rw = o.optJSONObject("rewrites") ?: o.optJSONArray("rewrites")?.optJSONObject(0) ?: return@mapNotNull null
+            val raw = o.optJSONObject("articles_raw") ?: o.optJSONArray("articles_raw")?.optJSONObject(0)
+            fun str(j: org.json.JSONObject?, k: String) = j?.optString(k)?.takeIf { it.isNotEmpty() && it != "null" }
+            val date = runCatching { utc.parse(o.optString("published_at").take(19))?.time }.getOrNull() ?: return@mapNotNull null
+            Story(
+                title = clean(str(rw, "hed") ?: return@mapNotNull null), summary = clean(str(rw, "dek") ?: ""),
+                source = str(raw, "source_site")?.split(" - ")?.get(0) ?: "The Piaz",
+                link = "https://piaz.news/article/$slug",
+                image = str(o, "cover_image_url") ?: str(o, "featured_image_url") ?: str(raw, "image_url"),
+                date = date,
+                body = str(rw, "body_html")?.let(::plain),
+            )
+        }
+    }
+
     suspend fun stories(): List<Story> {
         val xml = FeedParser.parse(Net.text(BASE + "rss-feed"))
         return xml.items.mapNotNull { i ->
@@ -138,6 +168,15 @@ object Feeds {
                 short ?: (i.attrs["link"]?.get("href")?.contains("/shorts/") == true),
             )
         }
+    }
+
+    /** The channel's live video if it is streaming now, from its /live page. Null when it is not live. */
+    suspend fun live(c: Channel): Video? {
+        val html = Net.text("https://www.youtube.com/channel/${c.id}/live", browser = true)
+        if (!html.contains("\"isLive\":true") || html.contains("\"isUpcoming\":true")) return null
+        val id = Regex("<link rel=\"canonical\" href=\"https://www\\.youtube\\.com/watch\\?v=([A-Za-z0-9_-]{11})").find(html)?.groupValues?.get(1) ?: return null
+        val title = Regex("<meta name=\"title\" content=\"([^\"]*)\"").find(html)?.groupValues?.get(1)?.let(::clean) ?: "Live"
+        return Video(id, title, c.id, c.name, "", System.currentTimeMillis(), 0, false)
     }
 
     private val idPattern = Regex("UC[A-Za-z0-9_-]{22}")

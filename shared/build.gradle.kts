@@ -10,9 +10,12 @@ android {
     compileSdk = 35
     defaultConfig {
         minSdk = 24
-        // See piaz.shipSanctioned in gradle.properties.
-        val ship = (findProperty("piaz.shipSanctioned") as String?)?.toBoolean() ?: false
-        buildConfigField("boolean", "SHIP_SANCTIONED", ship.toString())
+    }
+    flavorDimensions += "store"
+    productFlavors {
+        // play: Google Play (and Amazon). fdroid: F-Droid and GitHub, with the iptv-org stream directory.
+        create("play") { dimension = "store"; buildConfigField("boolean", "FDROID", "false") }
+        create("fdroid") { dimension = "store"; buildConfigField("boolean", "FDROID", "true") }
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
@@ -37,4 +40,5 @@ dependencies {
     api("androidx.media3:media3-session:$media3")
     api("androidx.media3:media3-ui:$media3")
     api("com.google.guava:guava:33.3.1-android")
+    api("androidx.work:work-runtime-ktx:2.10.0")
 }

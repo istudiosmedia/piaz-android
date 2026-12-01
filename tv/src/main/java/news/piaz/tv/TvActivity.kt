@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -61,17 +62,18 @@ class PiazTvApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Piaz.init(this)
-        // Four at once. TV boxes have few hardware video decoders, so the Apple TV's six would drop feeds here.
-        wall = LiveWall(this, listOf(1, 2, 4))
+        // app-config.json sets the TV limit (9). Small tiles play at low bitrate; only the heard one is large.
+        wall = LiveWall(this).apply { max = news.piaz.shared.Config.current.live.maxTiles.tv }
     }
 }
 
-enum class TvTab(val title: String) { Today("Today"), Live("Live"), Watch("Watch"), Listen("Listen"), Sources("My sources") }
+/** Same names and order as the phone and Apple apps, plus My sources for the fewest presses to add a channel. */
+enum class TvTab(val title: String) { News("News"), Watch("Watch"), Live("Live TV"), Shorts("Shorts"), Listen("Listen"), Sources("My sources") }
 enum class Finding { YouTube, Live }
 
 /** What is shown over the tabs. Back closes the top one. */
 class TvNav {
-    var tab by mutableStateOf(TvTab.Today)
+    var tab by mutableStateOf(TvTab.News)
     var story by mutableStateOf<Story?>(null)
     var video by mutableStateOf<Video?>(null)
     var wall by mutableStateOf(false)
@@ -136,11 +138,19 @@ fun TvRoot() {
                     }
                 }
             }
+            // Apple TV and Android TV show breaking news as a banner instead of a notification.
+            news.piaz.shared.Breaking.banner()?.let { b ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 58.dp, vertical = 10.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFFE0322F)).padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("BREAKING  ", color = Color.White, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                    Text(b.title, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             Box(Modifier.fillMaxSize()) {
                 when (nav.tab) {
-                    TvTab.Today -> TvToday()
-                    TvTab.Live -> TvLive()
+                    TvTab.News -> TvNews()
                     TvTab.Watch -> TvWatch()
+                    TvTab.Live -> TvLive()
+                    TvTab.Shorts -> TvShorts()
                     TvTab.Listen -> TvListen()
                     TvTab.Sources -> TvSources()
                 }

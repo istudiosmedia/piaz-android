@@ -71,24 +71,37 @@ import news.piaz.shared.stage
 fun ExploreScreen() {
     val store = Piaz.store
     val nav = LocalNav.current
-    val appearance = LocalAppearance.current
     val p = LocalPalette.current
-    LazyColumn(Modifier.fillMaxSize().stage().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Autoplay.load(LocalContext.current)
+    LazyColumn(Modifier.fillMaxSize().stage(), horizontalAlignment = Alignment.CenterHorizontally) {
+        item { BackBar("More") }
         item {
             Column(Modifier.col().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Headline("Explore", 36); Gap(10)
                 MenuRow("Search", Icons.Filled.Search, null) { nav.push(Route.Search) }
                 MenuRow("Saved", Icons.Filled.Bookmarks, store.savedStories.size + store.savedVideos.size) { nav.push(Route.Saved) }
                 MenuRow("YouTube channels", Icons.Filled.LiveTv, store.channels.size) { nav.push(Route.Manage) }
                 Gap(20)
-                Headline("Appearance", 24)
-                val options = listOf("auto" to "Auto", "light" to "Light", "dark" to "Dark")
+                Headline("Alerts", 24)
+                val ctx = LocalContext.current
+                var alerts by remember { mutableStateOf(news.piaz.shared.Breaking.mode) }
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    options.forEachIndexed { i, (k, t) ->
-                        SegmentedButton(appearance.value == k, { appearance.set(k) }, SegmentedButtonDefaults.itemShape(i, options.size)) { Text(t) }
+                    val modes = news.piaz.shared.Breaking.Mode.entries
+                    modes.forEachIndexed { i, m ->
+                        SegmentedButton(alerts == m, { news.piaz.shared.Breaking.mode = m; alerts = m }, SegmentedButtonDefaults.itemShape(i, modes.size)) {
+                            Text(when (m) { news.piaz.shared.Breaking.Mode.Breaking -> "Breaking"; news.piaz.shared.Breaking.Mode.Brief -> "+ Brief"; else -> "Off" })
+                        }
                     }
                 }
-                Muted("Auto follows your phone's dark theme setting.", size = 13)
+                Muted("Breaking news alerts, and optionally each new Daily Brief.", size = 13)
+                Gap(16)
+                Headline("Autoplay videos", 24)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    val modes = Autoplay.Mode.entries
+                    modes.forEachIndexed { i, m ->
+                        SegmentedButton(Autoplay.mode == m, { Autoplay.set(ctx, m) }, SegmentedButtonDefaults.itemShape(i, modes.size)) { Text(m.title) }
+                    }
+                }
+                Muted("Videos in Watch play muted as you scroll. Never with Battery Saver or Data Saver on.", size = 13)
                 Gap(20)
                 SectionHeader("piaz.news", "Trackers and reports")
             }
@@ -108,9 +121,9 @@ fun ExploreScreen() {
         item {
             val ctx = LocalContext.current
             Column(Modifier.col().padding(vertical = 24.dp)) {
-                Muted("Memberships and the shop open in your browser. Nothing is sold in this app.", size = 13)
-                TextButton({ news.piaz.shared.Privacy.openOutside(ctx, "https://piaz.news/support") }) { Text("Support The Piaz", fontWeight = FontWeight.SemiBold) }
-                Muted("The Piaz 3.1 · IStudios Media LLC", size = 12)
+                Muted("Memberships and gifts open in your browser. Nothing in the app is locked.", size = 13)
+                TextButton({ nav.support = true }) { Text("Support The Piaz", fontWeight = FontWeight.SemiBold) }
+                Muted("The Piaz ${news.piaz.app.BuildConfig.VERSION_NAME} · IStudios Media LLC", size = 12)
             }
         }
     }
@@ -144,12 +157,30 @@ fun SearchScreen() {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val (stories, videos, episodes) = store.search(q)
+    val nav = LocalNav.current
+    val t = q.trim()
+    val channels = if (t.length < 2) emptyList() else store.channels.filter { it.name.contains(t, ignoreCase = true) }
+    val live = if (t.length < 2) emptyList() else Piaz.lineup.live.filter { it.name.contains(t, ignoreCase = true) }
     Column(Modifier.fillMaxSize().stage()) {
         BackBar("Search")
-        OutlinedTextField(q, { q = it }, Modifier.col().focusRequester(focus), placeholder = { Text("Stories, videos and briefs") }, singleLine = true,
+        OutlinedTextField(q, { q = it }, Modifier.col().focusRequester(focus), placeholder = { Text("Stories, videos and channels") }, singleLine = true,
             leadingIcon = { Icon(Icons.Filled.Search, null) }, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search))
         LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (q.trim().length >= 2 && stories.isEmpty() && videos.isEmpty() && episodes.isEmpty()) item { Notice("Nothing found", "Try another word.") }
+            if (t.length >= 2 && stories.isEmpty() && videos.isEmpty() && episodes.isEmpty() && channels.isEmpty() && live.isEmpty()) item { Notice("Nothing found", "Try another word.") }
+            if (channels.isNotEmpty() || live.isNotEmpty()) {
+                item { Gap(20); SectionHeader("Search", "Channels", Modifier.col()) }
+                items(channels, key = { "c" + it.id }) { c ->
+                    Row(Modifier.col().clickable { nav.push(Route.ChannelPage(c)) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        news.piaz.shared.ChannelAvatar(c, 40.dp); Text(c.name, color = LocalPalette.current.ink)
+                    }
+                }
+                items(live, key = { "l" + it.id }) { c ->
+                    val wall = LocalWall.current
+                    Row(Modifier.col().clickable { Piaz.audio.pause(); wall.start(1, c, Piaz.lineup.wallOrder); nav.wall = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        news.piaz.shared.LiveLogo(c, 40.dp); Column { Text(c.name, color = LocalPalette.current.ink); Muted("Live TV", size = 12) }
+                    }
+                }
+            }
             if (stories.isNotEmpty()) { item { Gap(20); SectionHeader("Search", "Stories", Modifier.col()) }; items(stories, key = { "s" + it.id }) { Column(Modifier.col()) { StoryRow(it) } } }
             if (videos.isNotEmpty()) { item { Gap(20); SectionHeader("Search", "Videos", Modifier.col()); Gap(12) }; items(videos, key = { "v" + it.id }) { VideoCard(it, Modifier.col().padding(bottom = 20.dp)) } }
             if (episodes.isNotEmpty()) { item { Gap(20); SectionHeader("Search", "Briefs", Modifier.col()) }; items(episodes, key = { "e" + it.id }) { Column(Modifier.col()) { EpisodeRow(it) } } }

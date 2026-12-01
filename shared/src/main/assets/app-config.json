@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "updated": "2026-11-30",
+  "notes": "Shared by iOS, iPadOS, tvOS and Android. Host at https://piaz.news/app-config.json; apps fall back to their bundled copy. Live channels play the broadcaster's official YouTube live stream through YouTube's embedded player (https://www.youtube-nocookie.com/embed/live_stream?channel=<youtube>). Apple TV cannot embed YouTube and shows only channels with an 'hls' address AND 'permission': true.",
+  "live": {
+    "groups": [
+      {
+        "id": "independent",
+        "name": "Independent and regional",
+        "channels": [
+          { "id": "aje", "name": "Al Jazeera English", "about": "Doha, in English", "youtube": "UCNye-wNBqNL5ZzHSJj3l8Bg" },
+          { "id": "almayadeen-en", "name": "Al Mayadeen English", "about": "Beirut, in English", "youtube": "UCzW1oJMWo5BpHys5QGbpJrA" },
+          { "id": "telesur-en", "name": "teleSUR English", "about": "Caracas, in English", "youtube": "UCmuTmpLY35O3csvhyA6vrkg" },
+          { "id": "trt", "name": "TRT World", "about": "Istanbul, in English", "youtube": "UC7fWeaHhqgM4Ry-RMpM2YYw" },
+          { "id": "cgtn", "name": "CGTN", "about": "Beijing, in English", "youtube": "UCgrNz-aDmcr2uuto8_DL2jg" },
+          { "id": "aja", "name": "Al Jazeera", "about": "Doha, in Arabic", "youtube": "UCfiwzLy-8yKzIbsmZTzxDgw" },
+          { "id": "ajm", "name": "Al Jazeera Mubasher", "about": "Doha, in Arabic", "youtube": "UCCv1Pd24oPErw5S7zJWltnQ" },
+          { "id": "almayadeen", "name": "Al Mayadeen", "about": "Beirut, in Arabic", "youtube": "UCZCFHCU-2eGF7V5ciMkoPHw" },
+          { "id": "f24ar", "name": "France 24 Arabic", "about": "Paris, in Arabic", "youtube": "UCdTyuXgmJkG_O8_75eqej-w" }
+        ]
+      },
+      {
+        "id": "mainstream",
+        "name": "Mainstream (compare)",
+        "about": "Western and U.S. networks, to compare coverage. Live TV only.",
+        "channels": [
+          { "id": "abc", "name": "ABC News Live", "about": "New York", "youtube": "UCBi2mrWuNuyYy4gbM6fU18Q" },
+          { "id": "cbs", "name": "CBS News 24/7", "about": "New York", "youtube": "UC8p1vwvWtl6T73JiExfWs1g" },
+          { "id": "nbc", "name": "NBC News NOW", "about": "New York", "youtube": "UCeY0bbntWzzVIaj2z3QigXg" },
+          { "id": "livenow", "name": "LiveNOW from FOX", "about": "Los Angeles", "youtube": "UCJg9wBPyKMNA5sRDnvzmkdg" },
+          { "id": "bloomberg", "name": "Bloomberg TV", "about": "New York", "youtube": "UCIALMKvObZNtJ6AmdCLP7Lg" },
+          { "id": "sky", "name": "Sky News", "about": "London", "youtube": "UCoMdktPbSTixAyNGwb-UYkQ" },
+          { "id": "f24en", "name": "France 24", "about": "Paris, in English", "youtube": "UCQfwfsi5VrQ8yKZ-UWmAEFg" },
+          { "id": "dw", "name": "DW News", "about": "Berlin, in English", "youtube": "UCknLrEdhRCp1aegoMqRaCZg" },
+          { "id": "euronews", "name": "Euronews", "about": "Lyon, in English", "youtube": "UCSrZ3UV4jOidv8ppoVuvW9Q" }
+        ]
+      }
+    ],
+    "defaults": ["aje", "almayadeen-en", "telesur-en", "trt"],
+    "maxTiles": { "phonePortrait": 4, "phoneLandscape": 6, "tablet": 9, "tv": 9 }
+  },
+  "searchableOnly": {
+    "about": "Not built in or suggested. Users can find these by name in builds that offer stream search (F-Droid only). Press TV has no YouTube channel.",
+    "names": ["Press TV"]
+  },
+  "blocklist": {
+    "about": "Never shown in suggestions, search results or defaults on any platform.",
+    "youtube": ["UCat6bC0Wrqq9Bcq7EkH_yQw", "UCHZk9MrT3DGWmVqdsj5y0EA", "UCnUdm0u-2FRffBnxQYHuTHA"],
+    "names": ["Iran International", "BBC Persian", "Manoto"]
+  },
+  "support": {
+    "member": "https://piaz.news/support",
+    "gift": "https://piaz.news/support",
+    "shop": null,
+    "iap": { "member": "news.piaz.member.monthly", "tips": ["news.piaz.tip.small", "news.piaz.tip.medium", "news.piaz.tip.large"] }
+  },
+  "breaking": null
+}

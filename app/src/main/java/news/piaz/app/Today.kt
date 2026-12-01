@@ -1,6 +1,17 @@
 package news.piaz.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.delay
+import news.piaz.shared.Brand
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -42,59 +53,77 @@ import news.piaz.shared.ago
 import news.piaz.shared.stage
 import news.piaz.shared.todayLine
 
+/**
+ * News: a never-ending story feed. The next 20 stories load before the reader reaches the bottom, a pill offers
+ * stories published since, and a Support & Shop card follows every 15 stories.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TodayScreen() {
+fun NewsScreen() {
     val store = Piaz.store
-    val nav = LocalNav.current
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
-    var topicName by rememberSaveable { mutableStateOf<String?>(null) }
-    val topic = Topic.all.firstOrNull { it.name == topicName }
+    var chip by rememberSaveable { mutableStateOf<String?>(null) }
+    val topic = Topic.chips.firstOrNull { it.name == chip }
     val stories = store.stories
-    val available = Topic.all.filter { t -> stories.any(t::matches) }
-    val filtered = topic?.let { t -> stories.filter(t::matches) } ?: stories
-    PullToRefreshBox(store.loading, { scope.launch { store.refresh() } }, Modifier.fillMaxSize().stage()) {
-        LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            item {
-                Row(Modifier.widthIn(max = 820.dp).fillMaxWidth().padding(20.dp, 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    BrandMark(42.dp); HGap(12)
-                    Column(Modifier.weight(1f)) { Headline("The Piaz", 28); Kicker(todayLine()) }
-                    RoundIcon(Icons.Filled.Search, "Search") { nav.push(Route.Search) }
-                }
-            }
-            if (stories.isEmpty()) {
-                item { if (store.storiesFailed) Notice("Stories did not load", "Check your connection and try again.") { scope.launch { store.refresh() } } else Loading() }
-                return@LazyColumn
-            }
-            if (store.storiesFailed) item { Text("Offline. Showing saved stories.", Modifier.padding(20.dp, 4.dp), color = p.alertInk, fontSize = 13.sp) }
-            item {
-                Gap(12)
-                Strip {
-                    item { PiazChip("Top stories", topic == null) { topicName = null } }
-                    items(available, key = { it.name }) { t -> PiazChip(t.name, topic == t) { topicName = t.name } }
-                }
-                Gap(20)
-            }
-            filtered.firstOrNull()?.let { first -> item { Column(Modifier.col()) { Hero(first) } } }
-            if (topic == null) {
-                store.episodes.firstOrNull()?.let { e -> item { Gap(24); BriefCard(e, Modifier.col()) } }
-                val sections = Topic.sections(filtered.drop(1), 4)
-                sections.forEachIndexed { i, (t, list) ->
-                    item(key = "h" + t.name) { Gap(30); SectionHeader("Top stories", t.name, Modifier.col(), "See all") { topicName = t.name } }
-                    items(list, key = { "s" + it.id }) { Column(Modifier.col()) { StoryRow(it) } }
-                    if (i == minOf(1, sections.size - 1)) item { ShortsRail() }
-                    if (i == minOf(3, sections.size - 1)) item { Featured() }
-                }
-                val shown = sections.flatMap { s -> s.second.map { it.id } }.toSet() + (filtered.firstOrNull()?.id ?: "")
-                val rest = filtered.filter { it.id !in shown }
-                if (rest.isNotEmpty()) {
-                    item { Gap(30); SectionHeader("Latest", "More stories", Modifier.col()) }
-                    items(rest, key = { "r" + it.id }) { Column(Modifier.col()) { StoryRow(it) } }
-                }
-            } else items(filtered.drop(1), key = { "f" + it.id }) { Column(Modifier.col()) { StoryRow(it) } }
-            item { Gap(28) }
+    val list = topic?.let { t -> stories.filter(t::matches) } ?: stories
+    val state = rememberLazyListState()
+    // Load ahead: when the last few rows come into view, and while a chip has too few stories to fill the screen.
+    val nearEnd by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= state.layoutInfo.totalItemsCount - 6 } ?: false } }
+    LaunchedEffect(nearEnd, list.size, chip) { if (stories.isNotEmpty() && (nearEnd || list.size < 12)) store.loadMoreStories() }
+    LaunchedEffect(Unit) { while (true) { delay(180_000); store.checkForNewStories() } }
+    Column(Modifier.fillMaxSize().stage(), horizontalAlignment = Alignment.CenterHorizontally) {
+        TopBar("News")
+        Strip {
+            item { PiazChip("Top", topic == null) { chip = null; scope.launch { state.scrollToItem(0) } } }
+            items(Topic.chips, key = { it.name }) { t -> PiazChip(t.name, topic == t) { chip = t.name; scope.launch { state.scrollToItem(0) } } }
         }
+        Gap(6)
+        Box(Modifier.fillMaxSize()) {
+            PullToRefreshBox(store.loading, { scope.launch { store.refresh() } }, Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = state, horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (stories.isEmpty()) {
+                        if (store.storiesFailed) item { Notice("Stories did not load", "Check your connection and try again.") { scope.launch { store.refresh() } } }
+                        else items(5) { Skeleton(Modifier.col(), big = it == 0) }
+                        return@LazyColumn
+                    }
+                    if (store.storiesFailed) item { Text("Offline. Showing saved stories.", Modifier.padding(20.dp, 4.dp), color = p.alertInk, fontSize = 13.sp) }
+                    list.firstOrNull()?.let { first -> item(key = "hero" + first.id) { Column(Modifier.col().padding(top = 8.dp)) { Hero(first) } } }
+                    if (topic == null) store.episodes.firstOrNull()?.let { e -> item(key = "brief") { Gap(24); BriefCard(e, Modifier.col()); Gap(8) } }
+                    list.drop(1).forEachIndexed { i, story ->
+                        item(key = "s" + story.id) { Column(Modifier.col()) { StoryRow(story) } }
+                        if ((i + 2) % 15 == 0) item(key = "support$i") { Gap(16); SupportCard(Modifier.col()); Gap(8) }
+                    }
+                    item(key = "end") {
+                        Box(Modifier.fillMaxWidth().height(90.dp), contentAlignment = Alignment.Center) {
+                            if (store.storiesEnd) Muted("You're all caught up.", size = 13)
+                            else androidx.compose.material3.CircularProgressIndicator(Modifier.size(24.dp), color = p.accentInk, strokeWidth = 2.dp)
+                        }
+                    }
+                }
+            }
+            if (store.newStories.isNotEmpty()) {
+                Row(
+                    Modifier.align(Alignment.TopCenter).padding(top = 10.dp).clip(RoundedCornerShape(50)).background(Brand.turquoise)
+                        .clickable(onClickLabel = "Show new stories") { store.showNewStories(); scope.launch { state.animateScrollToItem(0) } }
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { Text("New stories ↑", color = Brand.deep, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+            }
+        }
+    }
+}
+
+/** A grey placeholder card while the first stories load. */
+@Composable
+fun Skeleton(modifier: Modifier = Modifier, big: Boolean = false) {
+    val p = LocalPalette.current
+    val shade = p.muted.copy(alpha = 0.14f)
+    Column(modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (big) Box(Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RoundedCornerShape(16.dp)).background(shade))
+        Box(Modifier.fillMaxWidth(0.4f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(shade))
+        Box(Modifier.fillMaxWidth().height(18.dp).clip(RoundedCornerShape(6.dp)).background(shade))
+        Box(Modifier.fillMaxWidth(0.8f).height(18.dp).clip(RoundedCornerShape(6.dp)).background(shade))
     }
 }
 

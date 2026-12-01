@@ -63,37 +63,56 @@ import news.piaz.shared.ago
 import news.piaz.shared.clock
 import news.piaz.shared.headline
 
+/** News: an endless grid of stories with the chips across the top. More load as focus nears the end. */
 @Composable
-fun TvToday() {
+@OptIn(androidx.tv.material3.ExperimentalTvMaterial3Api::class)
+fun TvNews() {
     val store = Piaz.store
     val nav = LocalTvNav.current
+    var chip by remember { mutableStateOf<String?>(null) }
+    val topic = news.piaz.shared.Topic.chips.firstOrNull { it.name == chip }
+    val list = topic?.let { t -> store.stories.filter(t::matches) } ?: store.stories
+    val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val nearEnd by remember { androidx.compose.runtime.derivedStateOf { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= grid.layoutInfo.totalItemsCount - 7 } ?: false } }
+    LaunchedEffect(nearEnd, list.size, chip) { if (store.stories.isNotEmpty() && (nearEnd || list.size < 12)) store.loadMoreStories() }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(180_000); store.checkForNewStories(); store.showNewStories() } }
     if (store.stories.isEmpty()) { TvStatus(if (store.storiesFailed) "The Piaz did not load. Check this TV's connection." else "Loading…"); return }
-    LazyColumn(contentPadding = PaddingValues(vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(30.dp)) {
-        item {
-            TvRow("Top stories", "Today") {
-                items(store.stories.take(20), key = { it.id }) { s ->
-                    TvCard(s.title, "${s.source}  ·  ${s.date.ago()}", 380, onClick = { nav.story = s }) {
-                        RemoteImage(s.image, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                    }
+    Column(Modifier.fillMaxSize()) {
+        androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 58.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            item { androidx.tv.material3.FilterChip(topic == null, { chip = null }) { Text("Top") } }
+            items(news.piaz.shared.Topic.chips.size) { i -> val t = news.piaz.shared.Topic.chips[i]; androidx.tv.material3.FilterChip(topic == t, { chip = t.name }) { Text(t.name) } }
+        }
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            androidx.compose.foundation.lazy.grid.GridCells.Fixed(3), state = grid,
+            contentPadding = PaddingValues(horizontal = 58.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
+            items(list.size, key = { list[it].id }) { i ->
+                val s = list[i]
+                TvCard(s.title, "${s.source}  ·  ${s.date.ago()}", 380, onClick = { nav.story = s }) {
+                    RemoteImage(s.image, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                 }
             }
         }
-        if (store.piaz.isNotEmpty()) item {
-            TvRow("Latest videos", "The Piaz") {
-                items(store.piaz.filter { !it.isShort }.take(15), key = { it.id }) { v -> VideoTile(v) }
-            }
-        }
-        store.episodes.firstOrNull()?.let { e ->
-            item {
-                TvRow("Listen", "Daily Brief") {
-                    items(store.episodes.take(10), key = { it.id }) { ep ->
-                        TvCard(ep.headline, "${ep.kind}  ·  ${ep.duration.clock()}", 300, onClick = { Piaz.audio.play(ep); nav.nowPlaying = true }) {
-                            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Brand.navy), contentAlignment = Alignment.Center) {
-                                news.piaz.shared.BrandMark(72.dp, tile = false)
-                            }
-                        }
-                    }
-                }
+    }
+}
+
+/** Shorts from The Piaz and the followed channels, played in the in-app player. */
+@Composable
+fun TvShorts() {
+    val store = Piaz.store
+    val nav = LocalTvNav.current
+    val list = (store.piaz + store.videos).filter { it.isShort }.distinctBy { it.id }
+    if (list.isEmpty()) { TvStatus(if (store.loading) "Loading…" else "No Shorts right now."); return }
+    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+        androidx.compose.foundation.lazy.grid.GridCells.Adaptive(200.dp),
+        contentPadding = PaddingValues(horizontal = 58.dp, vertical = 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        items(list.size, key = { list[it].id }) { i ->
+            val v = list[i]
+            TvCard(v.title, v.channel, 200, onClick = { Piaz.audio.pause(); nav.video = v }) {
+                RemoteImage(v.thumb, Modifier.fillMaxWidth().aspectRatio(9f / 16f), fallback = v.thumbFallback)
             }
         }
     }

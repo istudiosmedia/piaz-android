@@ -13,8 +13,14 @@ import java.net.URI
 data class LiveChannel(
     val id: String, val name: String, val about: String, val stream: String,
     val custom: Boolean = false, val logo: String? = null,
+    /** The broadcaster's YouTube channel. Set when the channel plays its official YouTube live stream. */
+    val youtube: String? = null,
+    /** "independent", "mainstream" or null for channels the viewer added. */
+    val group: String? = null,
 ) {
-    val logos get() = Logos.live(id, logo, stream)
+    val isYouTube get() = youtube != null
+    val logos get() = Logos.live(id, logo, stream) + listOfNotNull(youtube?.let { LogoSource.YouTube(it) })
+    val mainstream get() = group == "mainstream"
 
     companion object {
         /** Reads "#EXTINF:-1 ...,Name" followed by an address. Capped so one list cannot flood the app. */
@@ -50,28 +56,72 @@ class Problem(text: String) : Exception(text)
 
 private val json = Json { ignoreUnknownKeys = true }
 
-/** Live channels on phone and TV: the built-in lineup plus any the viewer adds. Kept in SharedPreferences. */
+/**
+ * Live channels on phone and TV: the groups in app-config.json plus any the viewer adds.
+ * Favorites float to the top in the viewer's order; pinned channels always fill the first tiles of the wall.
+ * Kept in SharedPreferences, which Android backup carries to a new device.
+ */
 class LiveLineup(context: Context) {
     private val prefs = context.getSharedPreferences("live", Context.MODE_PRIVATE)
     var custom by mutableStateOf(load<List<LiveChannel>>("custom") ?: emptyList()); private set
     var hidden by mutableStateOf(load<Set<String>>("hidden") ?: emptySet()); private set
-    val all get() = custom + LiveChannels.builtIn
-    val live get() = all.filter { it.id !in hidden }
+    var favorites by mutableStateOf(load<List<String>>("favorites") ?: emptyList()); private set
+    var pins by mutableStateOf(load<Set<String>>("pins") ?: emptySet()); private set
 
-    fun contains(c: LiveChannel) = live.any { it.id == c.id || it.name.equals(c.name, ignoreCase = true) }
+    private val config get() = Config.current
+    val builtIn get() = config.liveChannels
+    val all get() = (custom + builtIn).distinctBy { it.id }.filter { !config.blocked(it.youtube, it.name) }
+    fun group(id: String) = builtIn.filter { it.group == id && it.id !in hidden }
+    val groups get() = config.live.groups
+
+    /** Everything the viewer can watch, favorites first in their order. */
+    val live: List<LiveChannel>
+        get() {
+            val shown = all.filter { it.id !in hidden }
+            val fav = favorites.mapNotNull { id -> shown.firstOrNull { it.id == id } }
+            return fav + shown.filter { it.id !in favorites }
+        }
+    val favoriteChannels get() = favorites.mapNotNull { id -> all.firstOrNull { it.id == id } }
+
+    /** What fills the wall: pins, then favorites, then the config's defaults, then the rest. */
+    val wallOrder: List<LiveChannel>
+        get() {
+            val l = live
+            val pinned = l.filter { it.id in pins }
+            val defaults = config.live.defaults.mapNotNull { id -> l.firstOrNull { it.id == id } }
+            val independent = l.filter { !it.mainstream }
+            return (pinned + favoriteChannels.filter { it.id !in hidden } + defaults + independent + l).distinctBy { it.id }
+        }
+
+    fun isFavorite(c: LiveChannel) = c.id in favorites
+    fun isPinned(c: LiveChannel) = c.id in pins
+    fun toggleFavorite(c: LiveChannel) { favorites = if (c.id in favorites) favorites - c.id else favorites + c.id; save("favorites", favorites) }
+    fun togglePin(c: LiveChannel) {
+        pins = if (c.id in pins) pins - c.id else pins + c.id; save("pins", pins)
+        if (c.id in pins && c.id !in favorites) toggleFavorite(c)
+    }
+    /** Moves a favorite to a new place in the list (drag on phones, hold Select on TV). */
+    fun move(id: String, to: Int) {
+        val l = favorites.toMutableList()
+        if (!l.remove(id)) return
+        l.add(to.coerceIn(0, l.size), id)
+        favorites = l; save("favorites", favorites)
+    }
+
+    fun contains(c: LiveChannel) = live.any { it.id == c.id || (c.youtube != null && it.youtube == c.youtube) || it.name.equals(c.name, ignoreCase = true) }
     fun add(c: LiveChannel) {
         hidden = hidden - c.id; save("hidden", hidden)
-        if (all.any { it.id == c.id }) return
+        if (all.any { it.id == c.id || (c.youtube != null && it.youtube == c.youtube) }) return
         custom = listOf(c) + custom; save("custom", custom)
     }
 
-    /** A stream or playlist address pasted by hand. Returns what was added. */
+    /** A stream or playlist address pasted by hand (F-Droid build only). Returns what was added. */
     suspend fun add(address: String): String {
         val a = address.trim().let { if (it.contains("://")) it else "https://$it" }
         if (!(a.startsWith("http://") || a.startsWith("https://"))) throw Problem("Use a full stream address.")
         val text = runCatching { Net.text(a) }.getOrNull()
         if (text != null && text.contains("#EXTINF") && !text.contains("#EXT-X-")) {
-            val found = LiveChannel.playlist(text).filter { c -> all.none { it.id == c.id } }
+            val found = LiveChannel.playlist(text).filter { c -> all.none { it.id == c.id } && !config.blocked(null, c.name) }
             if (found.isEmpty()) throw Problem("No new channels were found in that playlist.")
             found.reversed().forEach(::add)
             return if (found.size == 1) found[0].name else "${found.size} channels"
@@ -82,7 +132,11 @@ class LiveLineup(context: Context) {
     }
 
     fun toggle(c: LiveChannel) { hidden = if (c.id in hidden) hidden - c.id else hidden + c.id; save("hidden", hidden) }
-    fun remove(c: LiveChannel) { custom = custom.filter { it.id != c.id }; save("custom", custom) }
+    fun remove(c: LiveChannel) {
+        custom = custom.filter { it.id != c.id }; save("custom", custom)
+        if (c.id in favorites) toggleFavorite(c)
+        if (c.id in pins) { pins = pins - c.id; save("pins", pins) }
+    }
     fun removeAllCustom() { custom = emptyList(); save("custom", custom) }
 
     private inline fun <reified T> save(k: String, v: T) = prefs.edit().putString(k, json.encodeToString(v)).apply()

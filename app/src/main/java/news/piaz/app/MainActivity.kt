@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Newspaper
@@ -44,6 +44,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import news.piaz.shared.Brand
@@ -61,13 +62,14 @@ class PiazApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         Piaz.init(this)
-        wall = LiveWall(this, listOf(1, 2, 4)) // a phone shows four at most
+        wall = LiveWall(this) // the screen sets the limit from app-config.json (phone 4 or 6, tablet 9)
     }
 }
 
+/** Same names and order on every platform: News, Watch, Live TV, Shorts, Listen. */
 enum class Tab(val title: String, val icon: ImageVector) {
-    Today("Today", Icons.Filled.Newspaper), Shorts("Shorts", Icons.Filled.Slideshow), Watch("Watch", Icons.Filled.LiveTv),
-    Listen("Listen", Icons.Filled.Headphones), Explore("Explore", Icons.Filled.GridView),
+    News("News", Icons.Filled.Newspaper), Watch("Watch", Icons.Filled.SmartDisplay), LiveTV("Live TV", Icons.Filled.LiveTv),
+    Shorts("Shorts", Icons.Filled.Slideshow), Listen("Listen", Icons.Filled.Headphones),
 }
 
 sealed interface Route {
@@ -76,28 +78,31 @@ sealed interface Route {
     data object Saved : Route
     data object Search : Route
     data object Manage : Route
+    data object More : Route
 }
 
 enum class AddMode { YouTube, Live }
 
 /** Where the viewer is: one stack per tab, plus what is shown over everything. */
 class Nav {
-    var tab by mutableStateOf(Tab.Today)
+    var tab by mutableStateOf(Tab.News)
     private val stacks = Tab.entries.associateWith { mutableStateListOf<Route>() }
     val stack get() = stacks.getValue(tab)
     var video by mutableStateOf<Video?>(null)
     var player by mutableStateOf(false)
     var adding by mutableStateOf<AddMode?>(null)
     var wall by mutableStateOf(false)
+    var support by mutableStateOf(false)
     fun push(r: Route) { video = null; player = false; stack.add(r) }
     fun pop(): Boolean {
         when {
+            support -> support = false
             wall -> wall = false
             adding != null -> adding = null
             video != null -> video = null
             player -> player = false
             stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
-            tab != Tab.Today -> tab = Tab.Today
+            tab != Tab.News -> tab = Tab.News
             else -> return false
         }
         return true
@@ -108,6 +113,8 @@ class Nav {
         if (u.scheme == "piaz") {
             when (u.host) {
                 "play" -> { tab = Tab.Listen; player = true }
+                "live" -> tab = Tab.LiveTV
+                "today" -> tab = Tab.News
                 else -> Tab.entries.firstOrNull { it.name.equals(u.host, true) }?.let { tab = it }
             }
             return
@@ -125,6 +132,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.auto(0, 0), navigationBarStyle = SystemBarStyle.auto(0, 0))
         handle(intent)
+        news.piaz.shared.Breaking.visit()
         val wall = (application as PiazApplication).wall
         setContent {
             val prefs = remember { getSharedPreferences("ui", MODE_PRIVATE) }
@@ -156,7 +164,15 @@ fun Root() {
     var splash by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { store.refreshIfStale() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { store.scope.launch { store.refreshIfStale() } }
-    BackHandler(enabled = nav.wall || nav.adding != null || nav.video != null || nav.player || nav.stack.isNotEmpty() || nav.tab != Tab.Today) { nav.pop() }
+    BackHandler(enabled = nav.support || nav.wall || nav.adding != null || nav.video != null || nav.player || nav.stack.isNotEmpty() || nav.tab != Tab.News) { nav.pop() }
+    val cfg = LocalConfiguration.current
+    val wall = LocalWall.current
+    val tiles = news.piaz.shared.Config.current.live.maxTiles
+    wall.max = when {
+        cfg.smallestScreenWidthDp >= 600 -> tiles.tablet
+        cfg.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE -> tiles.phoneLandscape
+        else -> tiles.phonePortrait
+    }
     LaunchedEffect(nav.video) { if (nav.video != null) audio.pause() }
     val p = LocalPalette.current
     Box(Modifier.fillMaxSize()) {
@@ -186,12 +202,13 @@ fun Root() {
                     Route.Saved -> SavedScreen()
                     Route.Search -> SearchScreen()
                     Route.Manage -> ManageScreen()
+                    Route.More -> ExploreScreen()
                     null -> when (nav.tab) {
-                        Tab.Today -> TodayScreen()
-                        Tab.Shorts -> ShortsScreen()
+                        Tab.News -> NewsScreen()
                         Tab.Watch -> WatchScreen()
+                        Tab.LiveTV -> LiveTvScreen()
+                        Tab.Shorts -> ShortsScreen()
                         Tab.Listen -> ListenScreen()
-                        Tab.Explore -> ExploreScreen()
                     }
                 }
             }
@@ -200,6 +217,8 @@ fun Root() {
         if (nav.player) PlayerSheet()
         nav.adding?.let { AddSourceSheet(it) }
         if (nav.wall) PhoneWall()
+        if (nav.support) SupportSheet()
+        AlertsPrompt()
         AnimatedVisibility(splash, exit = fadeOut()) { Splash { splash = false } }
     }
 }

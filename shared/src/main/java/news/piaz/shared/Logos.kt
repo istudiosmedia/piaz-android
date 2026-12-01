@@ -82,6 +82,8 @@ object Logos {
         "aje" to "XsTga3Nsfc1E6ZgC6HfHfzTG_3zhuZleOnsKxSK2aILMjwkkIm-0vdALFaU-yt0Lw07iLtbSifk",
         "aja" to "76leFi_fmRjs0-azxyhbTCBryfo_WfYg7nlItMPBGM9ZTOUxWCli0F3_y4QYR24ec_KfcO_V7aw",
         "ajm" to "h0_bBdVgCAXIPJFnQ4hZtE87cDY_qO7rkDAue8qXdmOFxZ5NaO3AFD1uCUcst-EsBcGJ8zl8EQ",
+        "almayadeen" to "wFkQlANf6dfxPwf1hgU1lzELS76BRiz179WVJWBwyLPfLg0NhD9DXedzaayXm_Iycmp2IrNQ",
+        "telesur-en" to "kX_0THpPL-lVPTtUc0uwwwVXoIGSfjRcFezc_uT112hMlSLsaGyCFA0jkv_OTQIrqo3R3jjrlg",
         "mayadeen" to "wFkQlANf6dfxPwf1hgU1lzELS76BRiz179WVJWBwyLPfLg0NhD9DXedzaayXm_Iycmp2IrNQ",
         "telesur" to "kX_0THpPL-lVPTtUc0uwwwVXoIGSfjRcFezc_uT112hMlSLsaGyCFA0jkv_OTQIrqo3R3jjrlg",
         "cgtn" to "ZswtbrleL4K7ameGvmiWb-FTsBCPpWf9Awwt6rUTQtbKe-sf1MbdvxtCGAqcdp7rksGs0oi1",

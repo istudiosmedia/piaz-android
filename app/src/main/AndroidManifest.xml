@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- The phone build also runs on tablets and Chromebooks. The TV build lives in :tv. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- Breaking news alerts, asked for only after the reader chooses alerts (Android 13 and later). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".PiazApplication"

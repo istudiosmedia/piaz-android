@@ -31,7 +31,9 @@ object Piaz {
         ready = true
         val app = context.applicationContext
         Privacy.forget() // anything an earlier session's WebViews left behind
+        Config.init(app)
         store = Store(app); lineup = LiveLineup(app); audio = AudioPlayer(app)
+        Breaking.init(app)
     }
 }
 

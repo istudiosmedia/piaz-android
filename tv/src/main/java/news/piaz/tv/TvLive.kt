@@ -87,41 +87,97 @@ import news.piaz.shared.FoundLogo
 import news.piaz.shared.Kicker
 import news.piaz.shared.LiveChannel
 import news.piaz.shared.LiveLogo
-import news.piaz.shared.LiveSurface
+import news.piaz.shared.LiveFeed
 import news.piaz.shared.Piaz
 import news.piaz.shared.headline
 
+/**
+ * Live TV on the big screen: favorites first (hold Select on one, then left and right to move it, Select to drop),
+ * then the groups from app-config.json. Hold Select on any other channel for Favorite, Pin and Hide.
+ */
 @Composable
 fun TvLive() {
     val lineup = Piaz.lineup
     val wall = LocalTvWall.current
     val nav = LocalTvNav.current
-    fun open(n: Int, c: LiveChannel? = null) { Piaz.audio.pause(); wall.start(n, c, lineup.live); nav.wall = true }
-    Column(Modifier.fillMaxSize().padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Row(Modifier.padding(horizontal = 58.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Column(Modifier.weight(1f)) {
-                Kicker("Live now", Brand.coral, size = 13)
-                Text("Live TV", style = headline(44, Brand.paper))
-                Text("Watch up to ${wall.most} channels at once. The one you focus is the one you hear.", color = TvMuted, fontSize = 17.sp)
+    var options by remember { mutableStateOf<LiveChannel?>(null) }
+    var moving by remember { mutableStateOf<String?>(null) }
+    fun open(n: Int, c: LiveChannel? = null, order: List<LiveChannel> = lineup.wallOrder) { Piaz.audio.pause(); wall.start(n, c, order); nav.wall = true }
+    fun compare() {
+        val order = lineup.wallOrder
+        val ind = order.firstOrNull { !it.mainstream } ?: return
+        val main = order.firstOrNull { it.mainstream } ?: return
+        open(2, ind, listOf(main) + order)
+    }
+    LazyColumn(contentPadding = PaddingValues(vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
+        item {
+            Row(Modifier.padding(horizontal = 58.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Kicker("Live now", Brand.coral, size = 13)
+                    Text("Watch up to ${wall.max} channels at once. The one you focus is the one you hear.", color = TvMuted, fontSize = 17.sp)
+                }
+                wall.allowed.filter { it > 1 }.forEach { n -> Button({ open(n) }) { Text("Watch $n") } }
+                Button({ compare() }) { Text("Compare") }
             }
-            wall.sizes.drop(1).forEach { n -> Button({ open(n) }, enabled = lineup.live.size >= 2) { Text("Watch $n") } }
         }
-        LazyVerticalGrid(GridCells.Adaptive(190.dp), contentPadding = PaddingValues(horizontal = 58.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
-            item {
-                TvCard("Add a channel", if (voiceAvailable()) "Suggestions and voice search" else "Suggestions and search", 190, onClick = { nav.finding = Finding.Live }) {
-                    Box(Modifier.size(190.dp, 120.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Add, null, Modifier.size(52.dp), tint = Brand.turquoise) }
+        item {
+            TvRow("My channels", if (moving != null) "Left and right to move, Select to drop" else "Favorites") {
+                item {
+                    TvCard("Add a channel", if (voiceAvailable()) "Suggestions and voice search" else "Suggestions and search", 190, onClick = { nav.finding = Finding.Live }) {
+                        Box(Modifier.size(190.dp, 120.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Add, null, Modifier.size(52.dp), tint = Brand.turquoise) }
+                    }
+                }
+                val favs = lineup.favoriteChannels
+                items(favs.size, key = { favs[it].id }) { i ->
+                    val c = favs[i]
+                    val isMoving = moving == c.id
+                    ChannelCard(c, Modifier.onPreviewKeyEvent { ev ->
+                        if (!isMoving || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.key.nativeKeyCode) {
+                            AndroidKey.KEYCODE_DPAD_LEFT -> { lineup.move(c.id, i - 1); true }
+                            AndroidKey.KEYCODE_DPAD_RIGHT -> { lineup.move(c.id, i + 1); true }
+                            AndroidKey.KEYCODE_DPAD_CENTER, AndroidKey.KEYCODE_ENTER, AndroidKey.KEYCODE_BACK -> { moving = null; true }
+                            else -> true
+                        }
+                    }, moving = isMoving, onClick = { if (isMoving) moving = null else open(1, c) }, onLongClick = { moving = c.id })
                 }
             }
-            itemsIndexed(lineup.live, key = { _, c -> c.id }) { _, c ->
-                TvCard(c.name, c.about, 190, onClick = { open(1, c) }, onLongClick = { if (c.custom) lineup.remove(c) else lineup.toggle(c) }) {
-                    Box(Modifier.size(190.dp, 120.dp), contentAlignment = Alignment.Center) { LiveLogo(c, 88.dp) }
-                }
+        }
+        val custom = lineup.custom.filter { it.id !in lineup.hidden && !lineup.isFavorite(it) }
+        if (custom.isNotEmpty()) item { TvRow("Added by you") { items(custom.size, key = { custom[it].id }) { i -> ChannelCard(custom[i], onClick = { open(1, custom[i]) }, onLongClick = { options = custom[i] }) } } }
+        lineup.groups.forEach { g ->
+            val list = lineup.group(g.id).filter { !lineup.isFavorite(it) }
+            if (list.isNotEmpty()) item(key = g.id) {
+                TvRow(g.name, g.about) { items(list.size, key = { list[it].id }) { i -> ChannelCard(list[i], onClick = { open(1, list[i]) }, onLongClick = { options = list[i] }) } }
             }
         }
     }
+    options?.let { c ->
+        Dim {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            Column(Modifier.padding(80.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                LiveLogo(c, 100.dp)
+                Text(c.name, style = headline(40, Brand.paper))
+                Button({ lineup.toggleFavorite(c); options = null }, Modifier.focusRequester(focus)) { Text(if (lineup.isFavorite(c)) "★  Remove from favorites" else "☆  Add to favorites") }
+                Button({ lineup.togglePin(c); options = null }) { Text(if (lineup.isPinned(c)) "Unpin" else "📌  Pin to the first tile") }
+                Button({ if (c.custom) lineup.remove(c) else lineup.toggle(c); options = null }) { Text(if (c.custom) "Remove" else "Hide") }
+            }
+        }
+        androidx.activity.compose.BackHandler { options = null }
+    }
 }
 
-/** Up to four live feeds with the remote: move to a feed to hear it, press to fill the screen. */
+@Composable
+private fun ChannelCard(c: LiveChannel, modifier: Modifier = Modifier, moving: Boolean = false, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val lineup = Piaz.lineup
+    val badge = (if (lineup.isPinned(c)) "📌 " else "") + (if (lineup.isFavorite(c)) "★ " else "")
+    TvCard(badge + c.name, if (moving) "Moving…" else c.about, 190, onClick = onClick, onLongClick = onLongClick, modifier = modifier) {
+        Box(Modifier.size(190.dp, 120.dp).background(if (moving) Brand.turquoise.copy(alpha = 0.3f) else Color.Transparent), contentAlignment = Alignment.Center) { LiveLogo(c, 88.dp) }
+    }
+}
+
+/** Up to nine live feeds with the remote: move to a feed to hear it, press to fill the screen. */
 @Composable
 fun TvWall() {
     val wall = LocalTvWall.current
@@ -139,7 +195,7 @@ fun TvWall() {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val fullW = maxWidth; val fullH = maxHeight
         val n = wall.slots.size
-        val cols = if (n <= 1) 1 else 2
+        val cols = when { n <= 1 -> 1; n <= 4 -> 2; else -> 3 }
         val rows = maxOf(1, (n + cols - 1) / cols)
         val gap = 12.dp
         val barH = if (wall.full == null) 80.dp else 0.dp
@@ -161,7 +217,7 @@ fun TvWall() {
             }
             Spacer(Modifier.weight(1f))
             if (wall.full == null) Row(Modifier.padding(bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                wall.sizes.forEach { k -> OutlinedButton({ wall.resize(k, lineup.live) }) { Text("$k", fontWeight = if (wall.slots.size == k) FontWeight.Black else FontWeight.Normal) } }
+                wall.allowed.forEach { k -> OutlinedButton({ wall.resize(k, lineup.wallOrder) }) { Text("$k", fontWeight = if (wall.slots.size == k) FontWeight.Black else FontWeight.Normal) } }
                 Button({ wall.toggleMute() }) { Icon(if (wall.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, null); Text(if (wall.muted) "  Unmute" else "  Mute") }
                 Button({ wall.nudge(-0.1f) }) { Text("Quieter") }
                 Button({ wall.nudge(0.1f) }) { Text("Louder") }
@@ -193,7 +249,7 @@ private fun WallTile(i: Int, c: LiveChannel, modifier: Modifier) {
     val wall = LocalTvWall.current
     val heard = wall.heard == i
     Surface(
-        onClick = { if (i in wall.failed) wall.retry(i) else wall.expand(if (wall.full == null) i else null) },
+        onClick = { if (i in wall.failed) { if (c.isYouTube) wall.next(i, Piaz.lineup.wallOrder) else wall.retry(i) } else wall.expand(if (wall.full == null) i else null) },
         modifier = modifier.onFocusChanged { if (it.isFocused && wall.heard != i) wall.hear(i) },
         shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(if (wall.full == i) 0.dp else 10.dp)),
         colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(containerColor = Brand.night, focusedContainerColor = Brand.night),
@@ -201,10 +257,10 @@ private fun WallTile(i: Int, c: LiveChannel, modifier: Modifier) {
         scale = androidx.tv.material3.ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
         Box(Modifier.fillMaxSize()) {
-            LiveSurface(wall.player(i), Modifier.fillMaxSize())
+            LiveFeed(wall, i, c, Modifier.fillMaxSize())
             if (i in wall.failed) Column(Modifier.fillMaxSize().background(Brand.night), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("This channel stopped", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text("Press to try again", color = Color.White, fontSize = 13.sp)
+                Text("Unavailable", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text(if (c.isYouTube) "Not live on YouTube right now. Press for the next channel." else "Press to try again", color = Color.White, fontSize = 13.sp)
             }
             Row(
                 Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -337,7 +393,7 @@ fun TvAddSource(start: Finding) {
                 }
             }
             if (!searching && count == 0) Text("Nothing found. Try another name.", color = TvMuted)
-            if (mode == Finding.Live) Text("Streams belong to their broadcasters and come from the public iptv-org directory. Some may stop working.", color = TvMuted, fontSize = 13.sp)
+            if (mode == Finding.Live) Text(if (news.piaz.shared.BuildConfig.FDROID) "\"Stream added by you\" entries come from the public iptv-org directory and belong to their broadcasters." else "Channels play their official YouTube live stream. Not every channel is live all the time.", color = TvMuted, fontSize = 13.sp)
         }
     }
 }

@@ -21,8 +21,13 @@ android {
         applicationId = "news.piaz.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "3.1.1"
+        versionCode = 3
+        versionName = "3.2"
+    }
+    flavorDimensions += "store"
+    productFlavors {
+        create("play") { dimension = "store" }
+        create("fdroid") { dimension = "store" }
     }
     signingConfigs {
         if (key("storeFile") != null) create("release") {
@@ -42,7 +47,7 @@ android {
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 dependencies {

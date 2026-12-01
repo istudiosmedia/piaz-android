@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import android.webkit.WebView
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -31,8 +32,15 @@ import kotlinx.serialization.json.Json
  * Several live feeds at once. One is heard at a time; each channel keeps its own volume.
  * A phone shows four at most. Small tiles get small renditions so all feeds fit on one connection.
  */
-class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4)) {
+class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4, 6, 9)) {
     val most = sizes.last()
+    /** How many this screen may show (app-config.json maxTiles: phone portrait 4, landscape 6, tablet and TV 9). */
+    var max by mutableIntStateOf(sizes.last())
+    val allowed get() = sizes.filter { it <= max }.ifEmpty { listOf(1) }
+    /** YouTube live tiles: their WebViews, so volume and pause reach them. */
+    private val webs = mutableMapOf<Int, WebView>()
+    /** Bumped to reload a YouTube tile. */
+    var epoch by mutableStateOf<Map<Int, Int>>(emptyMap()); private set
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("wall", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -64,14 +72,13 @@ class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4)) {
     fun start(size: Int, first: LiveChannel?, all: List<LiveChannel>) {
         if (all.isEmpty()) return
         running = true; muted = false; full = null; heard = 0
-        var order = all
-        if (first != null) order = listOf(first) + all.filter { it.id != first.id }
-        else prefs.getString("order", null)?.split("\n")?.let { saved -> order = all.sortedBy { saved.indexOf(it.id).let { i -> if (i < 0) 99 else i } } }
+        // The caller passes the viewer's order: pinned channels first, then favorites (LiveLineup.wallOrder).
+        val order = if (first != null) listOf(first) + all.filter { it.id != first.id } else all
         resize(size, order, keep = false)
     }
 
     fun resize(n: Int, all: List<LiveChannel>, keep: Boolean = true) {
-        val size = minOf(n, most)
+        val size = minOf(n, max, most)
         full = null
         prefs.edit().putInt("size", size).apply()
         val next = (if (keep) slots.take(size) else emptyList()).toMutableList()
@@ -106,15 +113,35 @@ class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4)) {
     fun retry(i: Int) { retries[i] = 0; open(i); apply() }
     fun stopAll() {
         running = false
+        webs.clear()
         (0 until most).forEach(::stop)
         slots = emptyList()
     }
-    fun suspend() = players.values.forEach { it.pause() }
-    fun wake() { if (running) { slots.indices.forEach(::open); apply() } }
+    fun suspend() { players.values.forEach { it.pause() }; webs.values.forEach { it.evaluateJavascript("window.p&&p.pauseVideo&&p.pauseVideo()", null) } }
+    fun wake() {
+        if (!running) return
+        slots.indices.forEach { if (slots[it].isYouTube) webs[it]?.evaluateJavascript("window.p&&p.playVideo&&p.playVideo()", null) else open(it) }
+        apply()
+    }
+
+    fun attach(i: Int, w: WebView) { webs[i] = w; apply() }
+    fun detach(i: Int, w: WebView) { if (webs[i] === w) webs.remove(i) }
+    /** A YouTube tile reported an error, usually because the channel is not live right now. */
+    fun fail(i: Int) { if (i in slots.indices) failed = failed + i }
+    /** Replaces a dead tile with the next channel in the viewer's order that is not on the wall. */
+    fun next(i: Int, all: List<LiveChannel>) {
+        val c = all.firstOrNull { a -> slots.none { it.id == a.id } } ?: return
+        put(c, i)
+    }
     fun release() { players.values.forEach { it.release() }; players.clear() }
 
     private fun open(i: Int) {
         failed = failed - i
+        if (slots[i].isYouTube) {
+            players[i]?.run { stop(); clearMediaItems() }
+            epoch = epoch + (i to ((epoch[i] ?: 0) + 1))
+            return
+        }
         val p = player(i)
         p.setMediaItem(MediaItem.Builder().setUri(slots[i].stream).setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(8_000).build()).build())
         quality(i)
@@ -133,6 +160,7 @@ class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4)) {
     private fun stop(i: Int) { failed = failed - i; players[i]?.run { stop(); clearMediaItems() } }
 
     private fun quality(i: Int) {
+        if (slots.getOrNull(i)?.isYouTube == true) return // YouTube picks the size from the tile
         val p = players[i] ?: return
         val big = full == i || slots.size == 1
         val small = slots.size > 2
@@ -147,6 +175,10 @@ class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4)) {
         volume = slots.getOrNull(heard)?.let { volumes[it.id] } ?: 1f
         for ((i, p) in players) {
             p.volume = if (muted || i != heard || i !in slots.indices) 0f else volumes[slots[i].id] ?: 1f
+        }
+        for ((i, w) in webs) {
+            val v = if (muted || i != heard || i !in slots.indices) 0 else ((volumes[slots[i].id] ?: 1f) * 100).toInt()
+            w.evaluateJavascript("window.piazVol&&piazVol($v)", null)
         }
     }
 }
