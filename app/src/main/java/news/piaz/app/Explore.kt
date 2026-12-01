@@ -260,12 +260,13 @@ fun ReaderScreen(url: String) {
             }
             IconButton({ share(ctx, page, title) }) { Icon(Icons.Filled.Share, "Share", tint = p.accentInk) }
         }
-        if (progress < 100 && !failed) LinearProgressIndicator(progress = { progress / 100f }, Modifier.fillMaxWidth(), color = Brand.turquoise, trackColor = Color.Transparent, drawStopIndicator = {})
         Box(Modifier.fillMaxSize()) {
             if (failed) Notice("This page did not load", "Check your connection and try again.") { failed = false; attempt++ }
             else androidx.compose.runtime.key(attempt) {
                 PiazPage(url, p.dark, Modifier.fillMaxSize()) { pr, t, cur, r, f -> progress = pr; title = t; page = cur; ready = r; failed = f }
             }
+            // Drawn over the page, so the page never changes size while it loads (a resize made scrolling jump).
+            if (progress < 100 && !failed) LinearProgressIndicator(progress = { progress / 100f }, Modifier.fillMaxWidth().align(Alignment.TopCenter), color = Brand.turquoise, trackColor = Color.Transparent, drawStopIndicator = {})
             if (!ready && !failed) store.story(url)?.let { s ->
                 Column(Modifier.fillMaxSize().background(p.page).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     news.piaz.shared.Kicker(s.source); Headline(s.title, 30); Muted(s.summary, size = 16)

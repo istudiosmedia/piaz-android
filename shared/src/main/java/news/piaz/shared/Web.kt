@@ -146,7 +146,11 @@ fun YouTubePlayer(id: String, modifier: Modifier = Modifier, autoplay: Boolean =
     )
 }
 
-/** Removes site chrome the app already provides, and keeps the site in the app's theme. */
+/**
+ * Removes site chrome the app already provides, and keeps the site in the app's theme.
+ * Story pages scroll inside the site's own [data-article-scroll] box, which also drives "Next story" loading.
+ * It must stay the only scroller and fill the view: making the page scroll too made flings jump back and forth.
+ */
 private fun themeScript(t: String) = """
 (function(){window.__piaz='$t';
 window.__piazTheme=function(){var R=document.documentElement,t=window.__piaz,o=t==='dark'?'light':'dark';
@@ -155,7 +159,7 @@ R.style.background=t==='dark'?'#000D1F':'#FFFFFF';};
 try{localStorage.setItem('theme',window.__piaz)}catch(e){}
 window.__piazTheme();new MutationObserver(window.__piazTheme).observe(document.documentElement,{attributes:true,attributeFilter:['class']});
 if(!document.getElementById('piaz-css')){var s=document.createElement('style');s.id='piaz-css';
-s.textContent='header.sticky,body>#root footer{display:none!important}.fixed.bottom-32.right-6,[class*="fixed"][class*="bottom-0"][class*="inset-x-0"],[class*="fixed"][class*="bottom-0"][class*="left-0"][class*="right-0"]{display:none!important}article>div.mt-10.pt-8.border-t,article>div.py-3.mb-6.border-y{display:none!important}html.dark body{background:#000D1F!important}main>div[class*="h-[calc(100vh-64px)]"]{height:auto!important;min-height:100vh;overflow:visible!important}main{padding-bottom:120px}';
+s.textContent='header.sticky,body>#root footer{display:none!important}.fixed.bottom-32.right-6,[class*="fixed"][class*="bottom-0"][class*="inset-x-0"],[class*="fixed"][class*="bottom-0"][class*="left-0"][class*="right-0"]{display:none!important}article>div.mt-10.pt-8.border-t,article>div.py-3.mb-6.border-y{display:none!important}html.dark body{background:#000D1F!important}main{padding-bottom:120px}[data-article-scroll]{height:100vh!important;height:100dvh!important;scroll-behavior:auto!important;overscroll-behavior:contain}html:has([data-article-scroll]),html:has([data-article-scroll]) body{overflow:hidden!important;height:100%!important}main:has([data-article-scroll]){padding-bottom:0!important}';
 (document.head||document.documentElement).appendChild(s);}})();
 """.trimIndent()
 
