@@ -249,7 +249,7 @@ private fun WallTile(i: Int, c: LiveChannel, modifier: Modifier) {
     val wall = LocalTvWall.current
     val heard = wall.heard == i
     Surface(
-        onClick = { if (i in wall.failed) { if (c.isYouTube) wall.next(i, Piaz.lineup.wallOrder) else wall.retry(i) } else wall.expand(if (wall.full == null) i else null) },
+        onClick = { if (i in wall.failed) wall.next(i, Piaz.lineup.wallOrder) else wall.expand(if (wall.full == null) i else null) },
         modifier = modifier.onFocusChanged { if (it.isFocused && wall.heard != i) wall.hear(i) },
         shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(RoundedCornerShape(if (wall.full == i) 0.dp else 10.dp)),
         colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(containerColor = Brand.night, focusedContainerColor = Brand.night),
@@ -259,8 +259,9 @@ private fun WallTile(i: Int, c: LiveChannel, modifier: Modifier) {
         Box(Modifier.fillMaxSize()) {
             LiveFeed(wall, i, c, Modifier.fillMaxSize())
             if (i in wall.failed) Column(Modifier.fillMaxSize().background(Brand.night), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Text("Unavailable", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text(if (c.isYouTube) "Not live on YouTube right now. Press for the next channel." else "Press to try again", color = Color.White, fontSize = 13.sp)
+                LiveLogo(c, 48.dp)
+                Text("Not live right now", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Press for the next channel", color = Color.White, fontSize = 13.sp)
             }
             Row(
                 Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 6.dp),
@@ -329,7 +330,7 @@ fun TvAddSource(start: Finding) {
     var mode by remember { mutableStateOf(start) }
     var query by remember { mutableStateOf("") }
     var channels by remember { mutableStateOf(Directory.suggestedChannels) }
-    var live by remember { mutableStateOf<List<LiveChannel>>(emptyList()) }
+    var live by remember { mutableStateOf<List<Directory.Item>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(setOf<String>()) }
     val firstCard = remember { FocusRequester() }
@@ -348,7 +349,10 @@ fun TvAddSource(start: Finding) {
         delay(if (query.isEmpty()) 0 else 500)
         searching = true
         if (mode == Finding.YouTube) channels = if (query.isEmpty()) Directory.suggestedChannels else Directory.channels(query)
-        else live = Directory.live(query)
+        else live = Directory.addable(query, lineup.builtIn).let { found ->
+            // Before anything is typed: catalog channels not yet added, then what is live on YouTube now.
+            if (query.isEmpty()) lineup.builtIn.filter { !lineup.contains(it) }.map { Directory.Item(it, it.about, false) } + found else found
+        }
         searching = false
     }
     val count = if (mode == Finding.YouTube) channels.size else live.size
@@ -362,7 +366,7 @@ fun TvAddSource(start: Finding) {
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(if (mode == Finding.YouTube) "Add a YouTube channel" else "Add a live channel", style = headline(40, Brand.paper), modifier = Modifier.weight(1f))
+                Text(if (mode == Finding.YouTube) "Add a YouTube channel" else "Add TV channels", style = headline(40, Brand.paper), modifier = Modifier.weight(1f))
                 OutlinedButton({ mode = Finding.YouTube; query = "" }) { Text("YouTube", fontWeight = if (mode == Finding.YouTube) FontWeight.Bold else FontWeight.Normal) }
                 OutlinedButton({ mode = Finding.Live; query = "" }) { Text("Live TV", fontWeight = if (mode == Finding.Live) FontWeight.Bold else FontWeight.Normal) }
                 Button({ nav.finding = null }) { Text("Done") }
@@ -371,9 +375,9 @@ fun TvAddSource(start: Finding) {
                 if (canListen) Button({ listen() }) { Icon(Icons.Filled.Mic, null); Text("  Say a name") }
                 SearchField(query, { query = it }, when {
                     !canListen && mode == Finding.YouTube -> "Type a channel name"
-                    !canListen -> "Type a name, e.g. Al Jazeera"
+                    !canListen -> "Channel name, @handle or YouTube link"
                     mode == Finding.YouTube -> "Or type a channel name"
-                    else -> "Or type a name, e.g. Al Jazeera"
+                    else -> "Or type a channel name, @handle or YouTube link"
                 }, Modifier.width(560.dp))
                 if (searching) Text("Searching…", color = TvMuted)
             }
@@ -387,13 +391,16 @@ fun TvAddSource(start: Finding) {
                     AddCard(f.name, if (f.id in adding) "Adding…" else if (added) "Added" else f.detail.ifEmpty { "Press to add" }, added, if (i == 0) Modifier.focusRequester(firstCard) else Modifier, { FoundLogo(f, 110.dp) }) {
                         if (!added && f.id !in adding) { adding = adding + f.id; scope.launch { store.add(f); adding = adding - f.id } }
                     }
-                } else itemsIndexed(live, key = { _, c -> c.id }) { i, c ->
+                } else itemsIndexed(live, key = { _, r -> r.channel.id }) { i, r ->
+                    val c = r.channel
                     val added = lineup.contains(c)
-                    AddCard(c.name, if (added) "Added" else "Live TV", added, if (i == 0) Modifier.focusRequester(firstCard) else Modifier, { LiveLogo(c, 110.dp) }) { if (!added) lineup.add(c) }
+                    AddCard(c.name, if (added) "Added" else r.detail.ifEmpty { "Press to add" }, added, if (i == 0) Modifier.focusRequester(firstCard) else Modifier, {
+                        Box { LiveLogo(c, 110.dp); if (r.live) Box(Modifier.align(Alignment.BottomEnd).size(18.dp).clip(CircleShape).background(Color(0xFFE53935))) }
+                    }) { if (!added) lineup.add(c) }
                 }
             }
             if (!searching && count == 0) Text("Nothing found. Try another name.", color = TvMuted)
-            if (mode == Finding.Live) Text(if (news.piaz.shared.BuildConfig.FDROID) "\"Stream added by you\" entries come from the public iptv-org directory and belong to their broadcasters." else "Channels play their official YouTube live stream. Not every channel is live all the time.", color = TvMuted, fontSize = 13.sp)
+            if (mode == Finding.Live) Text(if (news.piaz.shared.BuildConfig.FDROID) "Most channels play their official live stream from YouTube. Channels not on YouTube play a web stream from public lists of free TV streams, and some may not play in your region." else "Channels play their official YouTube live stream. A channel shows its stream only while it is broadcasting.", color = TvMuted, fontSize = 13.sp)
         }
     }
 }

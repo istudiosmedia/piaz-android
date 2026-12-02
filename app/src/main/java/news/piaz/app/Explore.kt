@@ -79,7 +79,7 @@ fun ExploreScreen() {
             Column(Modifier.col().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MenuRow("Search", Icons.Filled.Search, null) { nav.push(Route.Search) }
                 MenuRow("Saved", Icons.Filled.Bookmarks, store.savedStories.size + store.savedVideos.size) { nav.push(Route.Saved) }
-                MenuRow("YouTube channels", Icons.Filled.LiveTv, store.channels.size) { nav.push(Route.Manage) }
+                MenuRow("Video sources", Icons.Filled.LiveTv, store.channels.size + store.profiles.size) { nav.push(Route.Manage) }
                 Gap(20)
                 Headline("Alerts", 24)
                 val ctx = LocalContext.current
@@ -217,9 +217,16 @@ fun ManageScreen() {
     val nav = LocalNav.current
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().stage()) {
-        BackBar("YouTube channels") { TextButton({ nav.adding = AddMode.YouTube }) { Text("Add", fontWeight = FontWeight.SemiBold) } }
+        BackBar("Video sources") { TextButton({ nav.adding = AddMode.YouTube }) { Text("Add", fontWeight = FontWeight.SemiBold) } }
         LazyColumn(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            item { Muted("Turn off a channel to hide it from Watch and Shorts.", Modifier.col().padding(bottom = 8.dp), size = 13) }
+            item {
+                Column(Modifier.col().padding(bottom = 8.dp)) {
+                    TextButton({ nav.adding = AddMode.YouTube }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("Find a channel, or add Rumble, Instagram, X or Facebook", fontWeight = FontWeight.SemiBold) }
+                    Gap(10)
+                    news.piaz.shared.Kicker("YouTube channels")
+                    Muted("Turn off a channel to hide it from Watch and Shorts.", size = 13)
+                }
+            }
             items(store.allChannels, key = { it.id }) { c ->
                 Row(Modifier.col().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     ChannelAvatar(c, 44.dp)
@@ -229,6 +236,19 @@ fun ManageScreen() {
                     }
                     if (c.custom) TextButton({ store.remove(c) }) { Text("Remove", color = p.alertInk) }
                     else if (c.id != news.piaz.shared.Channel.piaz.id) Switch(c.id !in store.hidden, { store.setVisible(c, it) }, colors = SwitchDefaults.colors(checkedTrackColor = Brand.turquoise))
+                }
+            }
+            if (store.profiles.isNotEmpty()) {
+                item { Column(Modifier.col().padding(top = 24.dp, bottom = 4.dp)) { news.piaz.shared.Kicker("Other platforms") } }
+                items(store.profiles, key = { it.id }) { pr ->
+                    Row(Modifier.col().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        ProfileAvatar(pr, 44.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(pr.name, color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Muted(pr.subtitle, size = 12, maxLines = 1)
+                        }
+                        TextButton({ store.remove(pr) }) { Text("Remove", color = p.alertInk) }
+                    }
                 }
             }
             item { Gap(30) }

@@ -215,7 +215,7 @@ fun Root() {
         }
         nav.video?.let { VideoSheet(it) }
         if (nav.player) PlayerSheet()
-        nav.adding?.let { AddSourceSheet(it) }
+        when (nav.adding) { AddMode.Live -> AddLiveSheet(); AddMode.YouTube -> AddSourceSheet(); null -> {} }
         if (nav.wall) PhoneWall()
         if (nav.support) SupportSheet()
         AlertsPrompt()

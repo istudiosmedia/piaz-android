@@ -17,7 +17,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +56,13 @@ class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4, 6, 9)) {
     private var volumes: Map<String, Float> = prefs.getString("volumes", null)?.let { runCatching { Json.decodeFromString<Map<String, Float>>(it) }.getOrNull() } ?: emptyMap()
     var volume by mutableStateOf(1f); private set
     private val retries = mutableMapOf<Int, Int>()
+    /** Tiles whose feed has played at least once since it was opened; a later drop is retried, not called off the air. */
+    private val played = mutableSetOf<Int>()
+    /** Channels found off the air during this session. The wall fills their tiles with the next channel instead. */
+    var dark by mutableStateOf<Set<String>>(emptySet()); private set
+    /** The viewer's order, used to pick the next channel when a tile goes dark. */
+    private var pool: List<LiveChannel> = emptyList()
+    private val timers = mutableMapOf<Int, kotlinx.coroutines.Job>()
     private val players = mutableMapOf<Int, ExoPlayer>()
 
     @OptIn(UnstableApi::class)
@@ -63,15 +72,15 @@ class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4, 6, 9)) {
             .build().apply {
                 setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), i == 0)
                 addListener(object : Player.Listener {
-                    override fun onPlayerError(error: PlaybackException) { recover(i) }
-                    override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) retries[i] = 0 }
+                    override fun onPlayerError(error: PlaybackException) { if (i in played) recover(i) else offAir(i) }
+                    override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) { retries[i] = 0; played += i; timers.remove(i)?.cancel() } }
                 })
             }
     }
 
     fun start(size: Int, first: LiveChannel?, all: List<LiveChannel>) {
         if (all.isEmpty()) return
-        running = true; muted = false; full = null; heard = 0
+        running = true; muted = false; full = null; heard = 0; dark = emptySet()
         // The caller passes the viewer's order: pinned channels first, then favorites (LiveLineup.wallOrder).
         val order = if (first != null) listOf(first) + all.filter { it.id != first.id } else all
         resize(size, order, keep = false)
@@ -80,8 +89,10 @@ class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4, 6, 9)) {
     fun resize(n: Int, all: List<LiveChannel>, keep: Boolean = true) {
         val size = minOf(n, max, most)
         full = null
+        pool = all
         prefs.edit().putInt("size", size).apply()
         val next = (if (keep) slots.take(size) else emptyList()).toMutableList()
+        for (c in all) if (next.size < size && next.none { it.id == c.id } && c.id !in dark) next += c
         for (c in all) if (next.size < size && next.none { it.id == c.id }) next += c
         val old = slots
         slots = next
@@ -110,10 +121,11 @@ class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4, 6, 9)) {
     }
     fun nudge(d: Float) = setLevel(((volume + d) * 10).let { Math.round(it) / 10f })
     fun expand(i: Int?) { full = i; if (i != null) hear(i); slots.indices.forEach(::quality) }
-    fun retry(i: Int) { retries[i] = 0; open(i); apply() }
+    fun retry(i: Int) { retries[i] = 0; slots.getOrNull(i)?.let { dark = dark - it.id }; open(i); apply() }
     fun stopAll() {
         running = false
         webs.clear()
+        timers.values.forEach { it.cancel() }; timers.clear()
         (0 until most).forEach(::stop)
         slots = emptyList()
     }
@@ -127,25 +139,55 @@ class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4, 6, 9)) {
     fun attach(i: Int, w: WebView) { webs[i] = w; apply() }
     fun detach(i: Int, w: WebView) { if (webs[i] === w) webs.remove(i) }
     /** A YouTube tile reported an error, usually because the channel is not live right now. */
-    fun fail(i: Int) { if (i in slots.indices) failed = failed + i }
+    fun fail(i: Int) = offAir(i)
+    /**
+     * The tile's channel is off the air. It shows "Not live right now"; on a wall of two or more, the tile then hands
+     * its place to the next channel that is not already showing and has not been found off the air. A single preview
+     * keeps its card.
+     */
+    fun offAir(i: Int) {
+        val c = slots.getOrNull(i) ?: return
+        timers.remove(i)?.cancel()
+        players[i]?.pause()
+        dark = dark + c.id
+        failed = failed + i
+        if (slots.size < 2) return
+        scope.launch {
+            delay(1200)
+            if (!running || slots.getOrNull(i)?.id != c.id) return@launch
+            val next = pool.firstOrNull { a -> slots.none { it.id == a.id } && a.id !in dark } ?: return@launch
+            put(next, i)
+        }
+    }
     /** Replaces a dead tile with the next channel in the viewer's order that is not on the wall. */
     fun next(i: Int, all: List<LiveChannel>) {
-        val c = all.firstOrNull { a -> slots.none { it.id == a.id } } ?: return
+        val c = all.firstOrNull { a -> slots.none { it.id == a.id } && a.id !in dark } ?: all.firstOrNull { a -> slots.none { it.id == a.id } } ?: return
         put(c, i)
     }
     fun release() { players.values.forEach { it.release() }; players.clear() }
 
+    @OptIn(UnstableApi::class)
     private fun open(i: Int) {
         failed = failed - i
+        played -= i
+        timers.remove(i)?.cancel()
         if (slots[i].isYouTube) {
             players[i]?.run { stop(); clearMediaItems() }
             epoch = epoch + (i to ((epoch[i] ?: 0) + 1))
             return
         }
+        val c = slots[i]
         val p = player(i)
-        p.setMediaItem(MediaItem.Builder().setUri(slots[i].stream).setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(8_000).build()).build())
+        val item = MediaItem.Builder().setUri(c.stream).setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(8_000).build()).build()
+        // Some web streams only answer with the Referer or User-Agent their list names.
+        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+            .setUserAgent(c.headers?.get("User-Agent") ?: Net.BROWSER_UA)
+            .setDefaultRequestProperties(c.headers.orEmpty().filterKeys { it != "User-Agent" })
+        p.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(item))
         quality(i)
         p.prepare(); p.play()
+        // A stream that never starts counts as off the air.
+        timers[i] = scope.launch { delay(15_000); if (running && slots.getOrNull(i)?.id == c.id && p.playbackState != Player.STATE_READY && i !in played) offAir(i) }
     }
 
     /** Reopens a dropped feed a few times before asking the viewer. */
@@ -157,7 +199,7 @@ class LiveWall(context: Context, val sizes: List<Int> = listOf(1, 2, 4, 6, 9)) {
         scope.launch { delay(n * 2000L); if (running && i in slots.indices && retries[i] == n) { open(i); apply() } }
     }
 
-    private fun stop(i: Int) { failed = failed - i; players[i]?.run { stop(); clearMediaItems() } }
+    private fun stop(i: Int) { failed = failed - i; played -= i; timers.remove(i)?.cancel(); players[i]?.run { stop(); clearMediaItems() } }
 
     private fun quality(i: Int) {
         if (slots.getOrNull(i)?.isYouTube == true) return // YouTube picks the size from the tile

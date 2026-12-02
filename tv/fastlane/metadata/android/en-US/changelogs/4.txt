@@ -1,0 +1,4 @@
+• Add TV channels: one ranked list, channels live on YouTube now first.
+• Free TV streams for channels not on YouTube, such as Press TV (F-Droid and GitHub builds).
+• The wall swaps an off-air channel for the next live one.
+• Sturdier YouTube search.

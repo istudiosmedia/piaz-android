@@ -2,6 +2,7 @@ package news.piaz.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -71,6 +72,7 @@ import news.piaz.shared.ago
 import news.piaz.shared.stage
 
 @OptIn(ExperimentalMaterial3Api::class)
+
 @Composable
 fun WatchScreen() {
     val store = Piaz.store
@@ -95,13 +97,19 @@ fun WatchScreen() {
                     TopBar("Watch")
                     LiveNowRow()
                     Gap(16)
+                    // Add first, then The Piaz, then other-platform profiles, then YouTube channels.
                     Strip {
-                        items(store.channels, key = { it.id }) { c ->
-                            Column(Modifier.width(78.dp).clickable { nav.push(Route.ChannelPage(c)) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ChannelAvatar(c)
-                                Text(c.name, color = LocalPalette.current.ink, fontSize = 12.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+                        item(key = "add") {
+                            Column(Modifier.width(78.dp).clickable(onClickLabel = "Add a source") { nav.adding = AddMode.YouTube }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape).background(LocalPalette.current.card), contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Filled.Add, null, Modifier.size(28.dp), tint = LocalPalette.current.accentInk)
+                                }
+                                Text("Add", color = LocalPalette.current.ink, fontSize = 12.sp, maxLines = 1)
                             }
                         }
+                        items(store.channels.take(1), key = { it.id }) { c -> SourceButton(c) }
+                        items(store.profiles, key = { it.id }) { pr -> ProfileButton(pr) }
+                        items(store.channels.drop(1), key = { it.id }) { c -> SourceButton(c) }
                     }
                 }
                 if (store.videos.isEmpty()) item { if (store.videosFailed) Notice("Videos did not load", "Check your connection and try again.") { scope.launch { store.refresh() } } else Loading() }
@@ -137,8 +145,10 @@ fun WatchScreen() {
     }
 }
 
+
 @Composable
-fun BackBar(title: String = "", trailing: @Composable () -> Unit = {}) {
+fun BackBar(title: String = "", trailing: 
+@Composable () -> Unit = {}) {
     val nav = LocalNav.current
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -147,6 +157,7 @@ fun BackBar(title: String = "", trailing: @Composable () -> Unit = {}) {
         trailing()
     }
 }
+
 
 @Composable
 fun ChannelScreen(channel: Channel) {
@@ -186,6 +197,7 @@ fun ChannelScreen(channel: Channel) {
     }
 }
 
+
 @Composable
 fun PlayError(video: Video, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
@@ -196,6 +208,7 @@ fun PlayError(video: Video, modifier: Modifier = Modifier) {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+
 @Composable
 fun VideoSheet(start: Video) {
     val nav = LocalNav.current
@@ -246,6 +259,7 @@ fun VideoSheet(start: Video) {
     }
 }
 
+
 @Composable
 fun Expandable(text: String) {
     var open by remember { mutableStateOf(false) }
@@ -254,6 +268,7 @@ fun Expandable(text: String) {
         if (text.length > 160) TextButton({ open = !open }) { Text(if (open) "Show less" else "Show more", fontWeight = FontWeight.SemiBold) }
     }
 }
+
 
 @Composable
 fun ShortsScreen() {
@@ -282,6 +297,7 @@ fun ShortsScreen() {
     }
 }
 
+
 @Composable
 private fun ShortPage(video: Video, active: Boolean) {
     val store = Piaz.store
@@ -304,6 +320,33 @@ private fun ShortPage(video: Video, active: Boolean) {
                 IconButton({ store.toggle(video) }) { Icon(if (store.isSaved(video)) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, if (store.isSaved(video)) "Remove from saved" else "Save", tint = p.accentInk) }
                 IconButton({ share(ctx, video.link, video.title) }) { Icon(Icons.Filled.Share, "Share", tint = p.accentInk) }
             }
+        }
+    }
+}
+
+@Composable
+private fun SourceButton(c: Channel) {
+    val nav = LocalNav.current
+    Column(Modifier.width(78.dp).clickable { nav.push(Route.ChannelPage(c)) }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChannelAvatar(c)
+        Text(c.name, color = LocalPalette.current.ink, fontSize = 12.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A Rumble, Instagram, X or Facebook source. Tap opens its page in the in-app browser; hold to remove. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ProfileButton(pr: news.piaz.shared.Profile) {
+    val ctx = LocalContext.current
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Column(Modifier.width(78.dp).combinedClickable(onClickLabel = "Open ${pr.name} on ${pr.platform.title}", onLongClickLabel = "Remove", onLongClick = { menu = true }) { openProfile(ctx, pr) },
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ProfileAvatar(pr)
+            Text(pr.name, color = LocalPalette.current.ink, fontSize = 12.sp, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        }
+        androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+            androidx.compose.material3.DropdownMenuItem({ Text("Remove") }, { Piaz.store.remove(pr); menu = false })
         }
     }
 }

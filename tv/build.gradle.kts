@@ -21,8 +21,8 @@ android {
         applicationId = "news.piaz.tv"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "3.2"
+        versionCode = 4
+        versionName = "3.2.1"
     }
     flavorDimensions += "store"
     productFlavors {

@@ -6,7 +6,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.xmlpull.v1.XmlPullParser
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -32,6 +34,18 @@ object Net {
     }
 
     suspend fun text(url: String, browser: Boolean = false, headers: Map<String, String> = emptyMap()) = String(bytes(url, browser, headers), Charsets.UTF_8)
+
+    /** POSTs a JSON body and returns the response text. Throws unless the answer is 200. */
+    suspend fun post(url: String, json: String, browser: Boolean = false, headers: Map<String, String> = emptyMap()): String = withContext(Dispatchers.IO) {
+        val r = Request.Builder().url(url).post(json.toRequestBody("application/json".toMediaType())).apply {
+            if (browser) header("User-Agent", BROWSER_UA).header("Accept-Language", "en")
+            headers.forEach { (k, v) -> header(k, v) }
+        }.build()
+        client.newCall(r).execute().use { resp ->
+            if (resp.code != 200) throw IOException("HTTP ${resp.code}")
+            resp.body?.string() ?: throw IOException("Empty")
+        }
+    }
 }
 
 /** Minimal parser for RSS and Atom. Each item keeps the first text value and first attributes per element. */

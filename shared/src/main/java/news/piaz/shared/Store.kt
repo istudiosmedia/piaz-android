@@ -42,6 +42,8 @@ class Store(context: Context) {
     var videosByChannel by mutableStateOf<Map<String, List<Video>>>(emptyMap()); private set
     var customChannels by mutableStateOf(disk.load<List<Channel>>("channels") ?: emptyList()); private set
     var hidden by mutableStateOf(disk.load<Set<String>>("hidden") ?: emptySet()); private set
+    /** Rumble, Instagram, X and Facebook sources the viewer added. */
+    var profiles by mutableStateOf(disk.load<List<Profile>>("profiles") ?: emptyList()); private set
     var savedStories by mutableStateOf(disk.load<List<Story>>("savedStories") ?: emptyList()); private set
     var savedVideos by mutableStateOf(disk.load<List<Video>>("savedVideos") ?: emptyList()); private set
     var read by mutableStateOf(disk.load<Set<String>>("read") ?: emptySet()); private set
@@ -182,6 +184,9 @@ class Store(context: Context) {
     }
 
     fun has(id: String) = channels.any { it.id == id }
+    fun add(p: Profile) { if (profiles.none { it.id == p.id }) { profiles = profiles + p; disk.save(scope, "profiles", profiles) } }
+    fun remove(p: Profile) { profiles = profiles.filter { it.id != p.id }; disk.save(scope, "profiles", profiles) }
+    fun hasProfile(id: String) = profiles.any { it.id == id }
     fun remove(c: Channel) {
         customChannels = customChannels.filter { it.id != c.id }; videosByChannel = videosByChannel - c.id
         disk.save(scope, "channels", customChannels); disk.save(scope, "videos", videosByChannel)

@@ -20,8 +20,8 @@ android {
         applicationId = "news.piaz"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "3.2"
+        versionCode = 4
+        versionName = "3.2.1"
     }
     flavorDimensions += "store"
     productFlavors {
@@ -52,4 +52,5 @@ android {
 dependencies {
     implementation(project(":shared"))
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.browser:browser:1.8.0")
 }

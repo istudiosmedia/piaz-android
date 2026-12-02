@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.StarOutline
@@ -96,8 +97,8 @@ fun LiveTvScreen() {
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Headline("My channels", 24, Modifier.weight(1f))
+                    TextButton({ nav.adding = AddMode.Live }) { Icon(Icons.Filled.Add, null, Modifier.size(18.dp)); HGap(4); Text("Add", fontWeight = FontWeight.SemiBold) }
                     if (lineup.favorites.size > 1) TextButton({ editing = !editing }) { Text(if (editing) "Done" else "Reorder", fontWeight = FontWeight.SemiBold) }
-                    IconButton({ nav.adding = AddMode.Live }) { Icon(Icons.Filled.Add, "Add a live channel", tint = p.accentInk) }
                 }
                 val favs = lineup.favoriteChannels
                 if (favs.isEmpty()) Muted("Tap ☆ on a channel to keep it here. Pinned channels 📌 always fill the first tiles.", size = 13)
@@ -108,6 +109,13 @@ fun LiveTvScreen() {
             lineup.groups.forEach { g ->
                 val list = lineup.group(g.id).filter { !lineup.isFavorite(it) }
                 if (list.isNotEmpty()) Group(g.name, g.about, list) { open(1, it) }
+            }
+            Column(Modifier.col(1180).padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton({ nav.adding = AddMode.Live }, Modifier.fillMaxWidth().height(48.dp)) {
+                    Icon(Icons.Filled.Search, null, Modifier.size(18.dp)); HGap(8); Text("Find more TV channels", fontWeight = FontWeight.SemiBold)
+                }
+                Muted(if (news.piaz.shared.BuildConfig.FDROID) "Most channels play their official live stream in YouTube's player; channels not on YouTube play their web stream. A channel shows its stream only while it is broadcasting."
+                    else "Channels play their official live stream in YouTube's player. A channel shows its stream only while it is broadcasting.", size = 12)
             }
             Gap(40)
         }

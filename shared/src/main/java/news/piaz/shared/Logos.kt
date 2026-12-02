@@ -48,6 +48,8 @@ sealed interface LogoSource {
     data class YouTube(val id: String) : LogoSource
     /** Host name; its touch icon or favicon. */
     data class Site(val host: String) : LogoSource
+    /** Rumble channel path ("c/name" or "user/name"); the avatar is read from the channel page. */
+    data class Rumble(val path: String) : LogoSource
 }
 
 object Logos {
@@ -143,13 +145,20 @@ object LogoLoader {
     }
 
     private suspend fun fetch(s: LogoSource): Bitmap? = when (s) {
-        is LogoSource.Image -> runCatching { decode(Net.bytes(s.url.replaceFirst("http://", "https://"))) }.getOrNull()
+        // Wikimedia, where many stream lists point, refuses requests without a named User-Agent.
+        is LogoSource.Image -> runCatching { decode(Net.bytes(s.url.replaceFirst("http://", "https://"), headers = mapOf("User-Agent" to "ThePiaz (Android; https://piaz.news)"))) }.getOrNull()
         is LogoSource.YouTube -> runCatching {
             val h = Net.text("https://www.youtube.com/channel/${s.id}", browser = true)
             val m = Regex("(https://yt3\\.(?:googleusercontent|ggpht)\\.com/[A-Za-z0-9_\\-/]+)=s\\d+").find(h)!!
             fetch(LogoSource.Image(m.groupValues[1] + "=s240-c-k-c0x00ffffff-no-rj"))
         }.getOrNull()
         is LogoSource.Site -> listOf("apple-touch-icon.png", "favicon.ico").firstNotNullOfOrNull { fetch(LogoSource.Image("https://${s.host}/$it")) }
+        is LogoSource.Rumble -> runCatching {
+            val h = Net.text("https://rumble.com/${s.path}", browser = true)
+            val name = s.path.substringAfterLast("/").lowercase()
+            val hits = Regex("https://[A-Za-z0-9.\\-]+/video/z8/[^\"'\\s)]+\\.(?:png|jpe?g|webp)").findAll(h).map { it.value }.filter { it.lowercase().contains("-$name-") }.toList()
+            fetch(LogoSource.Image(hits.firstOrNull { it.contains(".baa") } ?: hits.first()))
+        }.getOrNull()
     }
 
     private fun decode(d: ByteArray): Bitmap? {

@@ -17,6 +17,8 @@ data class LiveChannel(
     val youtube: String? = null,
     /** "independent", "mainstream" or null for channels the viewer added. */
     val group: String? = null,
+    /** Request headers some web streams require (Referer, User-Agent), read from the stream list. */
+    val headers: Map<String, String>? = null,
 ) {
     val isYouTube get() = youtube != null
     val logos get() = Logos.live(id, logo, stream) + listOfNotNull(youtube?.let { LogoSource.YouTube(it) })
@@ -27,17 +29,22 @@ data class LiveChannel(
         fun playlist(text: String, limit: Int = 60): List<LiveChannel> {
             val out = mutableListOf<LiveChannel>()
             var title = ""; var logo: String? = null
+            val headers = mutableMapOf<String, String>()
             for (raw in text.lineSequence()) {
                 val line = raw.trim()
                 if (line.startsWith("#EXTINF")) {
                     logo = Regex("tvg-logo=\"([^\"]+)\"").find(line)?.groupValues?.get(1)
                     title = line.substringAfterLast(",", "").trim()
-                } else if (line.isNotEmpty() && !line.startsWith("#") && (line.startsWith("http://") || line.startsWith("https://"))) {
+                    Regex("http-referrer=\"([^\"]+)\"").find(line)?.let { headers["Referer"] = it.groupValues[1] }
+                    Regex("http-user-agent=\"([^\"]+)\"").find(line)?.let { headers["User-Agent"] = it.groupValues[1] }
+                } else if (line.startsWith("#EXTVLCOPT:http-referrer=")) headers["Referer"] = line.substringAfter("=")
+                else if (line.startsWith("#EXTVLCOPT:http-user-agent=")) headers["User-Agent"] = line.substringAfter("=")
+                else if (line.isNotEmpty() && !line.startsWith("#") && (line.startsWith("http://") || line.startsWith("https://"))) {
                     if (out.none { it.id == line }) {
                         val host = runCatching { URI(line).host }.getOrNull()
-                        out += LiveChannel(line, title.ifEmpty { host ?: "Channel" }, "Added by you", line, custom = true, logo = logo)
+                        out += LiveChannel(line, title.ifEmpty { host ?: "Channel" }, "Added by you", line, custom = true, logo = logo, headers = headers.toMap().ifEmpty { null })
                     }
-                    title = ""; logo = null
+                    title = ""; logo = null; headers.clear()
                     if (out.size == limit) break
                 }
             }
